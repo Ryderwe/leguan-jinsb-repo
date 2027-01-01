@@ -7,7 +7,51 @@
 // Zero ObjC blocks (uses SBFloatingDockController target/action + UIView beginAnimations).
 
 const TAG = "[EdgeQuickPanel]";
-const VERSION = "1.2.0";
+const VERSION = "1.3.0";
+
+function isEn() {
+  const opt = String(pref("lang") || "Auto").trim();
+  if (opt === "English") return true;
+  if (opt === "中文") return false;
+  try {
+    const langs = cls("NSLocale").preferredLanguages();
+    if (langs && has(langs, "count") && Number(send(langs, "count")) > 0) {
+      const first = String(send(langs, "objectAtIndex:", 0) || "").toLowerCase();
+      return !first.startsWith("zh");
+    }
+  } catch (e) {}
+  return false;
+}
+
+const I18N_EN = {
+  dark: "Dark Mode", lowpower: "Low Power", flash: "Flashlight", rotate: "Rot. Lock",
+  dnd: "DND", airplane: "Airplane", wifi: "Wi-Fi", bt: "Bluetooth",
+  silent: "Silent", awake: "Keep Awake", killbg: "Kill Apps", shot: "Screenshot",
+  cc: "Control", nc: "Alerts", switcher: "Switcher", lock: "Lock",
+  spotlight: "Search", siri: "Siri", power: "Power",
+  volup: "Vol +", voldown: "Vol -", briup: "Bri +", bridown: "Bri -",
+  play: "Play/Pause", next: "Next", prev: "Prev",
+  panelTitle: "Quick Panel", recentTitle: "Recent Apps",
+  q1: "Settings", q2: "Camera", q3: "Shortcuts", q4: "Shortcut 4", q5: "App 5",
+};
+
+const DEFAULT_ZH_TO_EN = {
+  "效率面板": "Quick Panel",
+  "设置": "Settings",
+  "相机": "Camera",
+  "快捷指令": "Shortcuts",
+  "跑指令示例": "Run Shortcut",
+};
+
+function labelForDef(id, def) {
+  if (isEn() && I18N_EN[id]) return I18N_EN[id];
+  return def.title || def.fallback || id;
+}
+
+function localizedCustomLabel(rawLabel) {
+  if (isEn() && DEFAULT_ZH_TO_EN[rawLabel]) return DEFAULT_ZH_TO_EN[rawLabel];
+  return rawLabel;
+}
 const TARGET = "SBFloatingDockController";
 const ACTION = "handlePresentFloatingDockHoverGesture:";
 const PREFIX = "eqp.";
@@ -443,7 +487,9 @@ function resolveItemList() {
       if (!target && !label) continue;
       const res = resolveTarget(target);
       const appImg = res.kind === "app" ? appIconFor(res.bundleId) : null;
-      const displayTitle = label || (res.kind === "app" && res.name ? res.name : (res.kind === "shortcut" && res.name ? res.name : def.fallback));
+      const displayTitle = label
+        ? localizedCustomLabel(label)
+        : (res.kind === "app" && res.name ? res.name : (res.kind === "shortcut" && res.name ? res.name : labelForDef(id, def)));
       list.push({
         id,
         title: displayTitle,
@@ -452,10 +498,10 @@ function resolveItemList() {
         targetKey: def.targetKey,
       });
     } else {
-      list.push({ id, ...def });
+      list.push({ id, ...def, title: labelForDef(id, def) });
     }
   }
-  return list.length ? list : DEFAULT_ORDER.filter(id => !REGISTRY[id].custom).map(id => ({ id, ...REGISTRY[id] }));
+  return list.length ? list : DEFAULT_ORDER.filter(id => !REGISTRY[id].custom).map(id => ({ id, ...REGISTRY[id], title: labelForDef(id, REGISTRY[id]) }));
 }
 
 function makeLabel(text, size, weight, tint, frame) {
@@ -505,7 +551,8 @@ function buildPanelButtons() {
   const th = clamp(Number(pref("tileHeight")) || 58, 46, 72);
   const radius = clamp(Number(pref("cornerRadius")) || 24, 14, 34);
   const pad = 12, gap = 8;
-  const titleText = String(pref("panelTitle") || "").trim();
+  const rawTitle = String(pref("panelTitle") || "").trim();
+  const titleText = rawTitle ? localizedCustomLabel(rawTitle) : "";
   const topY = titleText ? 36 : pad;
 
   const items = resolveItemList();
@@ -570,7 +617,7 @@ function buildPanelButtons() {
     ui.recentSep.setBackgroundColor_(color("separatorColor"));
     ui.content.addSubview_(ui.recentSep);
 
-    ui.recentTitle = makeLabel("最近使用", 10.5, 0.4, color("secondaryLabelColor"), [pad, curY + 15, panelW - pad * 2, 14]);
+    ui.recentTitle = makeLabel(isEn() ? I18N_EN.recentTitle : "最近使用", 10.5, 0.4, color("secondaryLabelColor"), [pad, curY + 15, panelW - pad * 2, 14]);
     ui.recentTitle.setTextAlignment_(0);
     ui.content.addSubview_(ui.recentTitle);
 

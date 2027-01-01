@@ -16,13 +16,13 @@
   {
    "id": "com.leguan.jinsb.edgequickpanel",
    "name": "侧边全能效率面板 · EdgeQuickPanel",
-   "version": "1.2.0",
+   "version": "1.3.0",
    "author": "樂樂觀",
-   "description": "v1.2.0：新增按名字打开 App（如填「微信」或 app:QQ）自动显示真实 App 图标，以及底部「最近使用的 App」真实图标栏；完整保留 DIY 布局、实时高亮、26+ 功能与 shortcut:快捷指令名。",
+   "description": "v1.3.0：新增多语言支持（自动跟随系统 / 中文 / English），所有内置按钮、面板标题与最近使用栏均可一键切换中英文；完整保留按名开 App、最近 App 图标栏、DIY 布局与快捷指令。",
    "section": "08 效率与手势",
    "only": "bar",
-   "file": "packages/com.leguan.jinsb.edgequickpanel-1.2.0.json",
-   "sha256": "2e5a2185839a02a1d62bb06cb76743ccacbc075d3e33963015c0aa1381ea4c1c"
+   "file": "packages/com.leguan.jinsb.edgequickpanel-1.3.0.json",
+   "sha256": "3e93ef6f828da2307b39ddec0384616fc2ad1dc24dc63d085f4b664f2224a78f"
   },
   {
    "id": "com.leguan.jinsb.notifshield",
