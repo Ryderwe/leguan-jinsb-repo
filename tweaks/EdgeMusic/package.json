@@ -1,21 +1,22 @@
 {
   "id": "com.leguan.jinsb.edgemusic",
   "name": "侧边栏音乐播放器 · EdgeMusic",
-  "version": "1.1.1",
+  "version": "1.2.0",
   "author": "樂樂觀",
   "section": "08 效率与手势",
   "only": "bar",
-  "description": "v1.1.1：修复部分播放器把实时歌词塞进「副标题/歌手」导致每句重复匹配的问题（改按歌名+时长判切歌，并自动过滤像歌词的副标题）。",
+  "description": "v1.2.0：新增三保险封面加载（MRNowPlaying / SBMediaController / QQ音乐&网易云高清封面自动兜底），并将歌词框升级为多行居中高亮视图（默认 5 行，可在设置切 3/5/7 行）。",
   "prefs": [
     { "key": "side", "title": "把手停靠侧", "kind": "choice", "options": ["Left", "Right"], "default": "Left" },
-    { "key": "enableLyrics", "title": "启用在线歌词（QQ音乐 → 网易云 → lrclib）", "kind": "switch", "default": true },
+    { "key": "enableLyrics", "title": "启用在线歌词与封面兜底（QQ音乐 → 网易云 → lrclib）", "kind": "switch", "default": true },
     { "key": "lyricSource", "title": "首选歌词源", "kind": "choice", "options": ["QQ优先", "网易云优先"], "default": "QQ优先" },
+    { "key": "lyricLines", "title": "歌词显示行数", "kind": "choice", "options": ["3行", "5行", "7行"], "default": "5行" },
     { "key": "showHandle", "title": "显示侧边把手", "kind": "switch", "default": true },
     { "key": "shrink", "title": "闲置 5 秒后缩进边缘", "kind": "switch", "default": true },
     { "key": "haptics", "title": "触觉震动反馈", "kind": "switch", "default": true },
     { "key": "opacity", "title": "把手透明度", "kind": "slider", "min": 0.25, "max": 1.0, "step": 0.05, "default": 0.88 },
-    { "key": "panelWidth", "title": "播放器宽度", "kind": "slider", "min": 240, "max": 340, "step": 10, "default": 286 },
+    { "key": "panelWidth", "title": "播放器宽度", "kind": "slider", "min": 240, "max": 340, "step": 10, "default": 292 },
     { "key": "cornerRadius", "title": "圆角大小", "kind": "slider", "min": 16, "max": 32, "step": 2, "default": 24 },
-    { "kind": "note", "title": "隐私说明：开启歌词后，切歌时会把歌名与歌手发往 QQ 音乐 / 网易云音乐（均未匹配再查 lrclib.net），歌词仅存内存不落盘。关闭开关则完全零联网。更新后请划掉 jinsb 重开再点 Inject。" }
+    { "kind": "note", "title": "隐私说明：开启歌词与封面兜底后，切歌时会把歌名与歌手发往 QQ 音乐 / 网易云音乐（均未匹配再查 lrclib.net），仅存内存不落盘。关闭开关则完全零联网。更新后请划掉 jinsb 重开再点 Inject。" }
   ]
 }
