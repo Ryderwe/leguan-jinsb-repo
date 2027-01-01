@@ -1,19 +1,19 @@
-// EdgeMusic v1.3.0 for jinsb (iOS 27)
-// - Parallel QQ Music + NetEase candidate search & manual picker ("换词")
+// EdgeMusic v1.4.0 for jinsb (iOS 27)
+// - Parallel 3-platform candidate search: QQ Music + NetEase Cloud Music + Kugou (kg)
+// - Kugou uses live HTTPS lyrics.kugou.com/search + download?fmt=lrc (native NSData Base64 UTF-8 decode)
+//   plus duration filtering to avoid DJ/remix mismatches
 // - Manual selection applies BOTH synced lyrics & high-res cover, persisted per songKey
-// - 3-tier album cover loader (MRNowPlaying -> SBMediaController -> QQ/NetEase cover URL)
+// - 3-tier album cover loader (MRNowPlaying -> SBMediaController -> QQ/NetEase/Kugou cover URL)
 // - Multi-line centered synced lyrics window (3 / 5 / 7 lines, default 5)
-// - Track identity key ignores live-lyric subtitle changes in `artist`
-// - Smooth monotonic elapsed/duration progress bar
 
 const TAG = "[EdgeMusic]";
-const VERSION = "1.3.0";
+const VERSION = "1.4.0";
 const TARGET = "SBFloatingDockController";
 const ACTION = "handlePresentFloatingDockHoverGesture:";
 const PREFIX = "emusic.";
 const HANDLE_W = 54, HANDLE_H = 38, OFF_X = 22, NUB_X = 16;
 const MAX_LYRIC_ROWS = 7;
-const MAX_CANDS = 6;
+const MAX_CANDS = 8;
 
 const make = name => cls(name).alloc();
 const color = name => cls("UIColor").call(name);
@@ -54,6 +54,18 @@ function fmtTime(sec) {
   const m = Math.floor(s / 60);
   const r = s % 60;
   return m + ":" + (r < 10 ? "0" : "") + r;
+}
+
+function decodeBase64UTF8(b64) {
+  try {
+    if (!b64 || typeof b64 !== "string") return "";
+    const data = cls("NSData").alloc().initWithBase64EncodedString_options_(b64, 0);
+    if (!data) return "";
+    const str = cls("NSString").alloc().initWithData_encoding_(data, 4);
+    return typeof str === "string" ? str : String(str || "");
+  } catch (e) {
+    return "";
+  }
 }
 
 function decodeHtml(str) {
@@ -155,10 +167,15 @@ function scoreCandidate(cand, title, artist, durSec) {
     else if (diff > 30) s -= 20;
   }
 
-  const preferNE = String(pref("lyricSource") || "QQ优先") === "网易云优先";
-  if (preferNE && cand.platform === "ne") s += 10;
-  if (!preferNE && cand.platform === "qq") s += 10;
+  const pref = String(prefSource());
+  if (pref === "网易云优先" && cand.platform === "ne") s += 10;
+  else if (pref === "酷狗优先" && cand.platform === "kg") s += 10;
+  else if (pref === "QQ优先" && cand.platform === "qq") s += 10;
   return s;
+}
+
+function prefSource() {
+  return String(pref("lyricSource") || "QQ优先");
 }
 
 // ---- Non-blocking HTTP helper (ephemeral NSURLSession + NSURLCache polling) ----
@@ -266,7 +283,9 @@ function saveManualMatch(songKey, cand) {
   try {
     const obj = {
       platform: cand.platform,
+      badge: cand.badge || "",
       id: String(cand.id),
+      accesskey: String(cand.accesskey || ""),
       title: cand.title || "",
       artist: cand.artist || "",
       coverUrl: cand.coverUrl || "",
@@ -276,14 +295,16 @@ function saveManualMatch(songKey, cand) {
   } catch (e) {}
 }
 
-// ---- Parallel search: QQ Music + NetEase Cloud Music ----
+// ---- Parallel search: QQ Music + NetEase Cloud Music + Kugou ----
 function searchCandidates(song, key, cb) {
   const title = cleanTitle(song.title) || song.title;
   const artist = effectiveArtist(song);
-  const kw = encodeURIComponent((title + (artist ? " " + artist : "")).trim());
+  const kwText = (title + (artist ? " " + artist : "")).trim();
+  const kw = encodeURIComponent(kwText);
   const durSec = Math.round(song.length || 0);
+  const durMs = durSec > 0 ? durSec * 1000 : "";
 
-  let pending = 2;
+  let pending = 3;
   const pool = [];
   function finish() {
     if (key !== currentSongKey) return;
@@ -293,7 +314,7 @@ function searchCandidates(song, key, cb) {
     cb(pool.slice(0, MAX_CANDS));
   }
 
-  // QQ smartbox_new
+  // 1. QQ smartbox_new
   fetchJSON(
     `https://c.y.qq.com/splcloud/fcgi-bin/smartbox_new.fcg?key=${kw}&inCharset=utf-8&outCharset=utf-8`,
     { "Referer": "https://y.qq.com/" },
@@ -321,14 +342,14 @@ function searchCandidates(song, key, cb) {
     }
   );
 
-  // NetEase search/get
+  // 2. NetEase search/get
   fetchJSON(
     `https://music.163.com/api/search/get?s=${kw}&type=1&offset=0&limit=6`,
     { "Referer": "https://music.163.com/" },
     (st, body) => {
       const songs = body && body.result && Array.isArray(body.result.songs) ? body.result.songs : [];
       if (st === 200 && songs.length) {
-        for (const s of songs.slice(0, 6)) {
+        for (const s of songs.slice(0, 5)) {
           if (!s || !s.id) continue;
           const art = Array.isArray(s.artists) ? s.artists.map(a => a.name).join("/") : "";
           const picRaw = (s.album && (s.album.picUrl || (s.album.artist && s.album.artist.img1v1Url))) || "";
@@ -341,6 +362,31 @@ function searchCandidates(song, key, cb) {
             artist: art,
             coverUrl,
             durSec: s.duration ? Math.round(Number(s.duration) / 1000) : 0,
+          });
+        }
+      }
+      finish();
+    }
+  );
+
+  // 3. Kugou lyrics.kugou.com/search (HTTPS, duration-aware)
+  fetchJSON(
+    `https://lyrics.kugou.com/search?ver=1&man=yes&client=pc&keyword=${kw}&duration=${durMs}&hash=`,
+    {},
+    (st, body) => {
+      const cands = body && Array.isArray(body.candidates) ? body.candidates : [];
+      if (st === 200 && cands.length) {
+        for (const c of cands.slice(0, 4)) {
+          if (!c || !c.id || !c.accesskey) continue;
+          pool.push({
+            platform: "kg",
+            badge: "酷狗",
+            id: String(c.id),
+            accesskey: String(c.accesskey),
+            title: String(c.song || title),
+            artist: String(c.singer || ""),
+            coverUrl: "",
+            durSec: c.duration ? Math.round(Number(c.duration) / 1000) : 0,
           });
         }
       }
@@ -371,6 +417,16 @@ function fetchLyricsForCandidate(cand, key, cb) {
     });
     return;
   }
+  if (cand.platform === "kg") {
+    const url = `https://lyrics.kugou.com/download?ver=1&client=pc&id=${encodeURIComponent(cand.id)}&accesskey=${encodeURIComponent(cand.accesskey || "")}&fmt=lrc&charset=utf8`;
+    fetchJSON(url, {}, (st, body) => {
+      if (key !== currentSongKey) return;
+      const raw = (st === 200 && body && body.content) ? decodeBase64UTF8(body.content) : "";
+      const lines = raw ? parseLyrics(raw) : [];
+      cb(lines, lines.length ? "酷狗" : "", cand.coverUrl || "");
+    });
+    return;
+  }
   cb([], "", "");
 }
 
@@ -382,7 +438,7 @@ function fetchLRCLib(song, key, cb) {
     ? `https://lrclib.net/api/get?track_name=${title}&artist_name=${artist}&duration=${dur}`
     : `https://lrclib.net/api/search?q=${encodeURIComponent(((cleanTitle(song.title) || song.title) + " " + effectiveArtist(song)).trim())}`;
 
-  fetchJSON(url, { "User-Agent": "EdgeMusic/1.3.0 (jinsb tweak)" }, (st, body) => {
+  fetchJSON(url, { "User-Agent": "EdgeMusic/1.4.0 (jinsb tweak)" }, (st, body) => {
     if (key !== currentSongKey) return;
     if (st === 200 && body) {
       const rec = Array.isArray(body) ? (body.find(r => r && r.syncedLyrics) || body[0]) : body;
@@ -461,7 +517,7 @@ function closePicker() {
 function renderPicker() {
   if (!ui) return;
   if (pickerLoading) {
-    ui.pickerTitle.setText_("正在搜索 QQ 音乐 + 网易云候选…");
+    ui.pickerTitle.setText_("正在并发搜索 QQ / 网易云 / 酷狗…");
     for (let i = 0; i < MAX_CANDS; i++) ui.candRows[i].setHidden_(true);
     return;
   }
@@ -526,7 +582,7 @@ function requestLyricsFor(song, onReady) {
       }
       function tryIdx(idx) {
         if (key !== currentSongKey) return;
-        if (idx >= Math.min(3, list.length)) {
+        if (idx >= Math.min(4, list.length)) {
           fetchLRCLib(song, key, (lines, srcName) => {
             if (key !== currentSongKey) return;
             lyricsCache.set(key, { lines, source: srcName, coverUrl: coverSaved });
@@ -837,7 +893,7 @@ function layoutCard() {
   const radius = clamp(Number(pref("cornerRadius")) || 24, 16, 32);
   const count = visibleLineCount();
   const rowH = 24;
-  const lyricBoxH = pickerOpen ? 268 : (count * rowH + 22);
+  const lyricBoxH = pickerOpen ? (36 + MAX_CANDS * 38) : (count * rowH + 22);
   const pad = 16;
   panelH = pad + 62 + 14 + lyricBoxH + 14 + 3.5 + 24 + 58 + pad;
 
@@ -1130,7 +1186,7 @@ function build() {
   updateVisibility();
   startIdle();
   after(0.8, () => { try { ensureMRSource(); } catch (e) {} });
-  log(TAG, `v${VERSION} 已就绪 · 支持手动匹配候选`);
+  log(TAG, `v${VERSION} 已就绪 · 三平台（QQ / 网易云 / 酷狗）`);
 }
 
 hook(TARGET, ACTION, (self, orig, g) => {
