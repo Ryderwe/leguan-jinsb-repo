@@ -8,7 +8,7 @@
 // - Zero ObjC blocks: NSURLSession + ephemeral NSURLCache polling.
 
 const TAG = "[EdgeMusic]";
-const VERSION = "1.1.0";
+const VERSION = "1.1.1";
 const TARGET = "SBFloatingDockController";
 const ACTION = "handlePresentFloatingDockHoverGesture:";
 const PREFIX = "emusic.";
@@ -105,6 +105,27 @@ const cleanTitle = t => String(t || "")
   .replace(/\s+/g, " ")
   .trim();
 
+function looksLikeLyricLine(s) {
+  const t = String(s || "").trim();
+  if (!t) return true;
+  if (/[，。！？；：、…~～「」『』]/.test(t)) return true;
+  if (t.length > 22) return true;
+  if (/[\u4e00-\u9fff]/.test(t) && t.length > 10 && /\s/.test(t)) return true;
+  return false;
+}
+
+function effectiveArtist(song) {
+  const raw = cleanArtist(song && song.artist);
+  if (!raw || looksLikeLyricLine(raw)) return "";
+  return raw;
+}
+
+function makeSongKey(song) {
+  const t = cleanTitle(song && song.title) || (song && song.title) || "";
+  const dur = Math.round((song && song.length) || 0);
+  return t + "\n" + dur;
+}
+
 function norm(s) {
   return String(s || "").toLowerCase().replace(/[\s\-_.,'"`()（）\[\]【】!！?？·•/]/g, "");
 }
@@ -173,7 +194,7 @@ function cancelAllFetches() {
 // ---- Provider 1: QQ Music (smartbox_new.fcg + fcg_query_lyric_new.fcg nobase64=1) ----
 function fetchQQ(song, key, cb) {
   const title = cleanTitle(song.title) || song.title;
-  const artist = cleanArtist(song.artist);
+  const artist = effectiveArtist(song);
   const kw = encodeURIComponent((title + (artist ? " " + artist : "")).trim());
   const searchUrl = `https://c.y.qq.com/splcloud/fcgi-bin/smartbox_new.fcg?key=${kw}&inCharset=utf-8&outCharset=utf-8`;
   const hdr = { "Referer": "https://y.qq.com/" };
@@ -216,7 +237,7 @@ function fetchQQ(song, key, cb) {
 // ---- Provider 2: NetEase Cloud Music (api/search/get + api/song/lyric) ----
 function fetchNetEase(song, key, cb) {
   const title = cleanTitle(song.title) || song.title;
-  const artist = cleanArtist(song.artist);
+  const artist = effectiveArtist(song);
   const kw = encodeURIComponent((title + (artist ? " " + artist : "")).trim());
   const searchUrl = `https://music.163.com/api/search/get?s=${kw}&type=1&offset=0&limit=6`;
   const hdr = { "Referer": "https://music.163.com/" };
@@ -260,13 +281,13 @@ function fetchNetEase(song, key, cb) {
 // ---- Provider 3: lrclib.net fallback ----
 function fetchLRCLib(song, key, cb) {
   const title = encodeURIComponent(cleanTitle(song.title) || song.title);
-  const artist = encodeURIComponent(cleanArtist(song.artist));
+  const artist = encodeURIComponent(effectiveArtist(song));
   const dur = Math.round(song.length || 0);
   const url = artist && dur > 0
     ? `https://lrclib.net/api/get?track_name=${title}&artist_name=${artist}&duration=${dur}`
-    : `https://lrclib.net/api/search?q=${encodeURIComponent(((cleanTitle(song.title) || song.title) + " " + cleanArtist(song.artist)).trim())}`;
+    : `https://lrclib.net/api/search?q=${encodeURIComponent(((cleanTitle(song.title) || song.title) + " " + effectiveArtist(song)).trim())}`;
 
-  fetchJSON(url, { "User-Agent": "EdgeMusic/1.1.0 (jinsb tweak)" }, (st, body) => {
+  fetchJSON(url, { "User-Agent": "EdgeMusic/1.1.1 (jinsb tweak)" }, (st, body) => {
     if (key !== currentSongKey) return;
     if (st === 200 && body) {
       const rec = Array.isArray(body) ? (body.find(r => r && r.syncedLyrics) || body[0]) : body;
@@ -288,7 +309,7 @@ const lyricsCache = new Map(); // songKey -> { lines, source }
 function requestLyricsFor(song, onReady) {
   cancelAllFetches();
   if (!pref("enableLyrics") || !song || !song.title) { onReady([], ""); return; }
-  const key = [song.title, cleanArtist(song.artist), Math.round(song.length || 0)].join("\n");
+  const key = makeSongKey(song);
   if (lyricsCache.has(key)) {
     const hit = lyricsCache.get(key);
     onReady(hit.lines, hit.source);
@@ -505,7 +526,7 @@ function updateUI() {
     return;
   }
 
-  const key = [song.title, cleanArtist(song.artist), Math.round(song.length || 0)].join("\n");
+  const key = makeSongKey(song);
   if (key !== currentSongKey) {
     currentSongKey = key;
     currentLyrics = [];
@@ -515,7 +536,7 @@ function updateUI() {
     lastTickMs = Date.now();
 
     ui.titleLbl.setText_(song.title);
-    ui.artistLbl.setText_(cleanArtist(song.artist) || song.album || "未知歌手");
+    ui.artistLbl.setText_(effectiveArtist(song) || song.album || "未知歌手");
     ui.srcBadge.setText_("");
 
     log(TAG, `切歌[${song.srcTag}]: ${song.title} - ${song.artist} | dur=${song.length} elap=${song.elapsed} rate=${song.rate}`);

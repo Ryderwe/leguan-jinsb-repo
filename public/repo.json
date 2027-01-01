@@ -5,13 +5,13 @@
   {
    "id": "com.leguan.jinsb.edgemusic",
    "name": "侧边栏音乐播放器 · EdgeMusic",
-   "version": "1.1.0",
+   "version": "1.1.1",
    "author": "樂樂觀",
-   "description": "v1.1.0：歌词切换为 QQ 音乐优先 + 网易云音乐兜底（实测直连免加密，另留 lrclib.net 第三兜底），修复歌曲时间与进度条不显示/不走动的问题。点封面直达音乐 App。",
+   "description": "v1.1.1：修复部分播放器把实时歌词塞进「副标题/歌手」导致每句重复匹配的问题（改按歌名+时长判切歌，并自动过滤像歌词的副标题）。",
    "section": "08 效率与手势",
    "only": "bar",
-   "file": "packages/com.leguan.jinsb.edgemusic-1.1.0.json",
-   "sha256": "6443404a38983ecbc853794ea96f956d268cf58e7004169b1890997ffabe520e"
+   "file": "packages/com.leguan.jinsb.edgemusic-1.1.1.json",
+   "sha256": "abdf2598b131de7bf39988b42afc143be3d0aeff0017e1fb7984fd19756beb7f"
   },
   {
    "id": "com.leguan.jinsb.edgequickpanel",
