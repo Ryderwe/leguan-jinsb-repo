@@ -5,13 +5,13 @@
   {
    "id": "com.leguan.jinsb.edgequickpanel",
    "name": "侧边全能效率面板 · EdgeQuickPanel",
-   "version": "1.0.0",
+   "version": "1.1.0",
    "author": "Leguan & 罐罐",
-   "description": "屏幕边缘半透明玻璃把手，轻点弹出毛玻璃效率面板：深色模式、低电量、手电筒、旋转锁、勿扰、飞行模式、一键清后台、截屏、锁屏、控制中心，以及 3 个自定义 App/URL 快捷入口。",
+   "description": "v1.1.0 大升级：支持 DIY 布局（列数/宽度/圆角/配色/自由排序）、实时高亮状态，新增 Wi-Fi/蓝牙/静音/常亮/音量/亮度/媒体/Siri/聚焦等 20+ 功能，支持填 shortcut:快捷指令名 直接运行指定快捷指令。",
    "section": "08 效率与手势",
    "only": "bar",
-   "file": "packages/com.leguan.jinsb.edgequickpanel-1.0.0.json",
-   "sha256": "5f8d5970b3c5aa8754ae16b8a31b5358d189561594b397558064ff66263f1f10"
+   "file": "packages/com.leguan.jinsb.edgequickpanel-1.1.0.json",
+   "sha256": "011e88cb27996f62e5dceb5e591437d14e2827f636dbdf6b074ae9ebf05da2d1"
   },
   {
    "id": "com.leguan.jinsb.notifshield",

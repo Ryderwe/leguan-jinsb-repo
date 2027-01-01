@@ -1,13 +1,15 @@
-// EdgeQuickPanel for jinsb (iOS 27)
-// Sleek frosted-glass edge handle & quick control panel in SpringBoard.
+// EdgeQuickPanel v1.1.0 for jinsb (iOS 27)
+// DIY frosted-glass edge handle & quick control panel in SpringBoard.
+// Features: custom grid layout (columns/width/tileHeight/radius/accent/order),
+// live toggle highlight state, 26+ built-in actions, and direct Shortcuts runner (`shortcut:Name`).
 // Zero ObjC blocks (uses SBFloatingDockController target/action + UIView beginAnimations).
 
 const TAG = "[EdgeQuickPanel]";
+const VERSION = "1.1.0";
 const TARGET = "SBFloatingDockController";
 const ACTION = "handlePresentFloatingDockHoverGesture:";
 const PREFIX = "eqp.";
 const HANDLE_W = 54, HANDLE_H = 38, OFF_X = 22, NUB_X = 16;
-const PANEL_W = 264, PANEL_H = 318;
 const TAG_BASE = 7100;
 
 const make = name => cls(name).alloc();
@@ -43,9 +45,22 @@ function animate(seconds, change) {
 
 let on = true, locked = false, landscape = false, isOpen = false, nubbed = false;
 let W = 0, H = 0, handleY = 0, idleId = 0, dragStartY = 0;
+let panelW = 290, panelH = 320;
 let ui = null, state = null;
 const kept = {};
 const buttons = [];
+
+function accentUIColor() {
+  const map = {
+    Blue: "systemBlueColor",
+    Purple: "systemPurpleColor",
+    Green: "systemGreenColor",
+    Orange: "systemOrangeColor",
+    Pink: "systemPinkColor",
+    Teal: "systemTealColor",
+  };
+  return color(map[String(pref("accentColor") || "Blue")] || "systemBlueColor");
+}
 
 function tick() {
   if (pref("haptics") && ui && ui.haptic) {
@@ -56,6 +71,24 @@ function tick() {
 function openTarget(raw) {
   const target = String(raw || "").trim();
   if (!target) return;
+
+  // Support `shortcut:我的快捷指令名` directly!
+  const lower = target.toLowerCase();
+  if (lower.startsWith("shortcut:") || lower.startsWith("shortcuts:")) {
+    const colon = target.indexOf(":");
+    const name = target.slice(colon + 1).trim();
+    if (!name) {
+      const u = cls("NSURL").call("URLWithString:", "shortcuts://");
+      if (u) send(sb(), "openURL:options:completionHandler:", u, {}, null);
+      return;
+    }
+    const urlStr = "shortcuts://run-shortcut?name=" + encodeURIComponent(name);
+    const url = cls("NSURL").call("URLWithString:", urlStr);
+    log(TAG, "运行快捷指令:", name);
+    if (url) send(sb(), "openURL:options:completionHandler:", url, {}, null);
+    return;
+  }
+
   if (target.includes("://")) {
     const url = cls("NSURL").call("URLWithString:", target);
     if (url) send(sb(), "openURL:options:completionHandler:", url, {}, null);
@@ -64,6 +97,7 @@ function openTarget(raw) {
   }
 }
 
+// ---- System toggles & actions ----
 function toggleDarkMode() {
   const c = cls("UISUserInterfaceStyleMode");
   if (!c) return;
@@ -71,12 +105,13 @@ function toggleDarkMode() {
   const dark = cls("UIScreen").mainScreen().traitCollection().userInterfaceStyle() === 2;
   send(mode, "setModeValue:", dark ? 1 : 2);
 }
+const isDark = () => { try { return cls("UIScreen").mainScreen().traitCollection().userInterfaceStyle() === 2; } catch (e) { return false; } };
 
 function toggleLowPower() {
   const p = shared("_PMLowPowerMode");
-  if (!p) return;
-  send(p, "setPowerMode:fromSource:", p.getPowerMode() ? 0 : 1, "Settings");
+  if (p) send(p, "setPowerMode:fromSource:", p.getPowerMode() ? 0 : 1, "Settings");
 }
+const isLowPower = () => { try { const p = shared("_PMLowPowerMode"); return !!(p && p.getPowerMode()); } catch (e) { return false; } };
 
 function toggleFlashlight() {
   const light = shared("SBUIFlashlightController");
@@ -90,17 +125,22 @@ function toggleFlashlight() {
     light.call("setLevel:", lvl);
   }
 }
+const isFlashOn = () => { try { const l = shared("SBUIFlashlightController"); return !!(l && l.level() > 0); } catch (e) { return false; } };
 
 function toggleRotationLock() {
   const lock = shared("SBOrientationLockManager");
-  if (!lock) return;
-  lock.isUserLocked() ? lock.unlock() : lock.call("lock");
+  if (lock) lock.isUserLocked() ? lock.unlock() : lock.call("lock");
 }
+const isRotateLocked = () => { try { const l = shared("SBOrientationLockManager"); return !!(l && l.isUserLocked()); } catch (e) { return false; } };
 
+function getDNDService() {
+  const c = cls("DNDModeAssertionService");
+  if (!c) return null;
+  return kept.dnd = kept.dnd || c.call("serviceForClientIdentifier:", "com.apple.donotdisturb.control-center.module");
+}
 function toggleDND() {
-  const c = cls("DNDModeAssertionService"), details = cls("DNDModeAssertionDetails");
-  if (!c || !details) return;
-  const dnd = kept.dnd = kept.dnd || c.call("serviceForClientIdentifier:", "com.apple.donotdisturb.control-center.module");
+  const dnd = getDNDService(), details = cls("DNDModeAssertionDetails");
+  if (!dnd || !details) return;
   if (send(dnd, "activeModeAssertionWithError:", 0)) {
     send(dnd, "invalidateAllActiveModeAssertionsWithError:", 0);
     return;
@@ -109,10 +149,52 @@ function toggleDND() {
     "com.apple.control-center.manual-toggle", "com.apple.donotdisturb.mode.default", null);
   send(dnd, "takeModeAssertionWithDetails:error:", d, 0);
 }
+const isDNDOn = () => { try { const d = getDNDService(); return !!(d && send(d, "activeModeAssertionWithError:", 0)); } catch (e) { return false; } };
 
 function toggleAirplane() {
   const a = send(sb(), "airplaneModeController");
   if (a) send(a, "setInAirplaneMode:", !a.isInAirplaneMode());
+}
+const isAirplaneOn = () => { try { const a = send(sb(), "airplaneModeController"); return !!(a && a.isInAirplaneMode()); } catch (e) { return false; } };
+
+function toggleWiFi() {
+  const w = send(sb(), "wifiManager");
+  if (w) send(w, "setWiFiEnabled:", !w.wiFiEnabled());
+}
+const isWiFiOn = () => { try { const w = send(sb(), "wifiManager"); return !!(w && w.wiFiEnabled()); } catch (e) { return false; } };
+
+function toggleBT() {
+  const b = shared("BluetoothManager");
+  if (b) send(b, "setEnabled:", !b.enabled());
+}
+const isBTOn = () => { try { const b = shared("BluetoothManager"); return !!(b && b.enabled()); } catch (e) { return false; } };
+
+function toggleSilent() {
+  const ringer = send(sb(), "ringerControl");
+  if (!ringer) return;
+  const muted = !!Number(send(ringer, "valueForKey:", "_ringerMuted"));
+  send(ringer, "setRingerMuted:withFeedback:reason:clientType:", !muted, true, "EdgeQuickPanel", 1);
+}
+const isSilentOn = () => { try { const r = send(sb(), "ringerControl"); return !!(r && Number(send(r, "valueForKey:", "_ringerMuted"))); } catch (e) { return false; } };
+
+function toggleAwake() {
+  if (kept.awake) {
+    send(kept.awake, "invalidate");
+    kept.awake = null;
+    return;
+  }
+  const coord = send(sb(), "idleTimerGlobalCoordinator");
+  kept.awake = send(coord, "acquireIdleTimerDisableAssertionForReason:", "EdgeQuickPanel");
+  if (kept.awake) whenGone(kept.awake, "invalidate", 0);
+}
+const isAwakeOn = () => !!kept.awake;
+
+function stepVolume(up) { send(send(sb(), "volumeControl"), "changeVolumeByDelta:", (up ? 1 : -1) / 16); }
+function stepBrightness(step) {
+  const c = cls("BrightnessSystemClient");
+  if (!c) return;
+  const level = clamp(cls("UIScreen").mainScreen().brightness() + step, 0, 1);
+  send(kept.brightness = kept.brightness || c.new(), "setProperty:forKey:", level, "DisplayBrightness");
 }
 
 function closeBackgroundApps() {
@@ -141,24 +223,92 @@ function openControlCenter() {
   else send(cc, "presentAnimated:", true);
 }
 
-const ITEMS = [
-  // Row 1-2: 3x2 System toggles
-  { title: "深色", icon: "moon.fill", fn: toggleDarkMode },
-  { title: "低电量", icon: "battery.25percent", fn: toggleLowPower },
-  { title: "手电筒", icon: "flashlight.on.fill", fn: toggleFlashlight },
-  { title: "旋转锁", icon: "lock.rotation", fn: toggleRotationLock },
-  { title: "勿扰", icon: "moon.zzz.fill", fn: toggleDND },
-  { title: "飞行", icon: "airplane", fn: toggleAirplane },
-  // Row 3: System actions (4 compact pills)
-  { title: "清后台", icon: "xmark.square.fill", fn: closeBackgroundApps },
-  { title: "截屏", icon: "camera.viewfinder", fn: () => after(0.25, () => send(sb(), "takeScreenshot")) },
-  { title: "控制中心", icon: "switch.2", fn: openControlCenter },
-  { title: "锁屏", icon: "lock.fill", fn: () => send(sb(), "_simulateLockButtonPress") },
-  // Row 4: 3 custom shortcuts
-  { titleKey: "quick1Label", fallback: "设置", icon: "gearshape.fill", targetKey: "quick1Target" },
-  { titleKey: "quick2Label", fallback: "相机", icon: "camera.fill", targetKey: "quick2Target" },
-  { titleKey: "quick3Label", fallback: "快捷指令", icon: "bolt.fill", targetKey: "quick3Target" },
+function openNotificationCenter() {
+  send(shared("SBCoverSheetPresentationManager", "sharedInstanceForMainDisplay"),
+    "setCoverSheetPresented:animated:withCompletion:", true, true, null);
+}
+
+function activateSiri() {
+  const c = cls("SiriSimpleActivationSource");
+  if (!c) return;
+  const source = c.new();
+  after(0.4, () => send(source, "activateFromSource:", 1));
+}
+
+// Complete action registry
+const REGISTRY = {
+  dark:      { title: "深色", icon: "moon.fill", fn: toggleDarkMode, active: isDark, keepOpen: true },
+  lowpower:  { title: "低电量", icon: "battery.25percent", fn: toggleLowPower, active: isLowPower, keepOpen: true },
+  flash:     { title: "手电筒", icon: "flashlight.on.fill", fn: toggleFlashlight, active: isFlashOn, keepOpen: true },
+  rotate:    { title: "旋转锁", icon: "lock.rotation", fn: toggleRotationLock, active: isRotateLocked, keepOpen: true },
+  dnd:       { title: "勿扰", icon: "moon.zzz.fill", fn: toggleDND, active: isDNDOn, keepOpen: true },
+  airplane:  { title: "飞行", icon: "airplane", fn: toggleAirplane, active: isAirplaneOn, keepOpen: true },
+  wifi:      { title: "Wi-Fi", icon: "wifi", fn: toggleWiFi, active: isWiFiOn, keepOpen: true },
+  bt:        { title: "蓝牙", icon: "dot.radiowaves.left.and.right", fn: toggleBT, active: isBTOn, keepOpen: true },
+  silent:    { title: "静音", icon: "bell.slash.fill", fn: toggleSilent, active: isSilentOn, keepOpen: true },
+  awake:     { title: "常亮", icon: "sun.max.trianglebadge.exclamationmark.fill", fn: toggleAwake, active: isAwakeOn, keepOpen: true },
+
+  killbg:    { title: "清后台", icon: "xmark.square.fill", fn: closeBackgroundApps },
+  shot:      { title: "截屏", icon: "camera.viewfinder", fn: () => after(0.28, () => send(sb(), "takeScreenshot")) },
+  cc:        { title: "控制中心", icon: "switch.2", fn: openControlCenter },
+  nc:        { title: "通知中心", icon: "bell.badge.fill", fn: openNotificationCenter },
+  switcher:  { title: "多任务", icon: "square.on.square", fn: () => send(onScene("switcherController"), "toggleMainSwitcherWithSource:animated:", 1, true) },
+  lock:      { title: "锁屏", icon: "lock.fill", fn: () => send(sb(), "_simulateLockButtonPress") },
+  spotlight: { title: "聚焦", icon: "magnifyingglass", fn: () => send(sb(), "_toggleSearch") },
+  siri:      { title: "Siri", icon: "waveform.circle.fill", fn: activateSiri },
+  power:     { title: "关机", icon: "power", fn: () => send(shared("SBMainWorkspace"), "presentPowerDownTransientOverlay") },
+
+  volup:     { title: "音量+", icon: "speaker.plus.fill", fn: () => stepVolume(true), keepOpen: true },
+  voldown:   { title: "音量-", icon: "speaker.minus.fill", fn: () => stepVolume(false), keepOpen: true },
+  briup:     { title: "亮度+", icon: "sun.max.fill", fn: () => stepBrightness(1 / 12), keepOpen: true },
+  bridown:   { title: "亮度-", icon: "sun.min.fill", fn: () => stepBrightness(-1 / 12), keepOpen: true },
+  play:      { title: "播/停", icon: "playpause.fill", fn: () => send(shared("SBMediaController"), "togglePlayPauseForEventSource:", 0), keepOpen: true },
+  next:      { title: "下一曲", icon: "forward.fill", fn: () => send(shared("SBMediaController"), "changeTrack:eventSource:", 1, 0), keepOpen: true },
+  prev:      { title: "上一曲", icon: "backward.fill", fn: () => send(shared("SBMediaController"), "changeTrack:eventSource:", -1, 0), keepOpen: true },
+
+  q1: { custom: true, labelKey: "q1Label", targetKey: "q1Target", fallback: "设置", icon: "gearshape.fill" },
+  q2: { custom: true, labelKey: "q2Label", targetKey: "q2Target", fallback: "相机", icon: "camera.fill" },
+  q3: { custom: true, labelKey: "q3Label", targetKey: "q3Target", fallback: "快捷指令", icon: "bolt.fill" },
+  q4: { custom: true, labelKey: "q4Label", targetKey: "q4Target", fallback: "指令4", icon: "sparkles" },
+  q5: { custom: true, labelKey: "q5Label", targetKey: "q5Target", fallback: "指令5", icon: "app.badge.fill" },
+};
+
+const DEFAULT_ORDER = [
+  "wifi", "bt", "dark", "lowpower",
+  "flash", "rotate", "dnd", "silent",
+  "airplane", "awake", "killbg", "shot",
+  "volup", "voldown", "briup", "bridown",
+  "play", "next", "cc", "lock",
+  "q1", "q2", "q3", "q4",
 ];
+
+function resolveItemList() {
+  const raw = String(pref("customOrder") || "").trim();
+  const ids = raw
+    ? raw.split(/[,，\s;；]+/).map(s => s.trim().toLowerCase()).filter(id => REGISTRY[id])
+    : DEFAULT_ORDER;
+
+  const list = [];
+  for (const id of ids) {
+    const def = REGISTRY[id];
+    if (!def) continue;
+    if (def.custom) {
+      const target = String(pref(def.targetKey) || "").trim();
+      const label = String(pref(def.labelKey) || "").trim();
+      if (!target && !label) continue;
+      const isShortcut = target.toLowerCase().startsWith("shortcut:") || target.toLowerCase().startsWith("shortcuts:");
+      list.push({
+        id,
+        title: label || def.fallback,
+        icon: isShortcut ? "bolt.circle.fill" : def.icon,
+        targetKey: def.targetKey,
+      });
+    } else {
+      list.push({ id, ...def });
+    }
+  }
+  return list.length ? list : DEFAULT_ORDER.map(id => ({ id, ...REGISTRY[id] }));
+}
 
 function makeLabel(text, size, weight, tint, frame) {
   const l = make("UILabel").initWithFrame_(frame);
@@ -176,60 +326,75 @@ function addGesture(kind, name, view) {
   return g;
 }
 
-function buildPanelButtons() {
-  buttons.forEach(b => b.view.removeFromSuperview());
-  buttons.length = 0;
+function refreshActiveColors() {
+  const accent = accentUIColor();
+  const normalBg = color("tertiarySystemFillColor");
+  const normalFg = color("labelColor");
+  const white = color("whiteColor");
 
-  const pad = 14, gap = 8;
-  // Title
-  if (ui.titleLabel) ui.titleLabel.removeFromSuperview();
-  ui.titleLabel = makeLabel("效率面板", 13, 0.5, color("secondaryLabelColor"), [0, 12, PANEL_W, 18]);
-  ui.content.addSubview_(ui.titleLabel);
-
-  // 3x2 toggles
-  const tw = (PANEL_W - pad * 2 - gap * 2) / 3, th = 62;
-  for (let i = 0; i < 6; i++) {
-    const row = Math.floor(i / 3), col = i % 3;
-    const x = pad + col * (tw + gap), y = 38 + row * (th + gap);
-    makeTile(i, [x, y, tw, th], ITEMS[i]);
-  }
-
-  // 4 actions row
-  const aw = (PANEL_W - pad * 2 - gap * 3) / 4, ah = 54;
-  for (let i = 0; i < 4; i++) {
-    const x = pad + i * (aw + gap), y = 38 + 2 * (th + gap) + 4;
-    makeTile(6 + i, [x, y, aw, ah], ITEMS[6 + i], true);
-  }
-
-  // 3 custom shortcuts row
-  const sw = (PANEL_W - pad * 2 - gap * 2) / 3, sh = 56;
-  for (let i = 0; i < 3; i++) {
-    const x = pad + i * (sw + gap), y = 38 + 2 * (th + gap) + 4 + ah + gap + 6;
-    const it = ITEMS[10 + i];
-    const lbl = String(pref(it.titleKey) || it.fallback);
-    makeTile(10 + i, [x, y, sw, sh], { title: lbl, icon: it.icon, targetKey: it.targetKey });
+  for (const b of buttons) {
+    const active = b.item.active ? !!b.item.active() : false;
+    b.view.setBackgroundColor_(active ? accent : normalBg);
+    b.img.setTintColor_(active ? white : normalFg);
+    b.lbl.setTextColor_(active ? white : normalFg);
   }
 }
 
-function makeTile(idx, frame, item, compact) {
-  const tile = make("UIView").initWithFrame_(frame);
-  tile.setBackgroundColor_(color("tertiarySystemFillColor"));
-  tile.layer().setCornerRadius_(14);
-  tile.setTag_(TAG_BASE + idx);
+function buildPanelButtons() {
+  buttons.forEach(b => b.view.removeFromSuperview());
+  buttons.length = 0;
+  if (ui.titleLabel) { ui.titleLabel.removeFromSuperview(); ui.titleLabel = null; }
 
-  const iconSize = compact ? 18 : 20;
-  const img = make("UIImageView").initWithImage_(cls("UIImage").call("systemImageNamed:", item.icon));
-  img.setTintColor_(color("labelColor"));
-  img.setContentMode_(1);
-  img.setFrame_([(frame[2] - iconSize) / 2, compact ? 9 : 11, iconSize, iconSize]);
-  tile.addSubview_(img);
+  const cols = clamp(Number(pref("columns")) || 4, 3, 5);
+  panelW = clamp(Number(pref("panelWidth")) || 290, 220, Math.min(350, W - 28));
+  const th = clamp(Number(pref("tileHeight")) || 58, 46, 72);
+  const radius = clamp(Number(pref("cornerRadius")) || 24, 14, 34);
+  const pad = 12, gap = 8;
+  const titleText = String(pref("panelTitle") || "").trim();
+  const topY = titleText ? 36 : pad;
 
-  const lbl = makeLabel(item.title, compact ? 10 : 11, 0.25, color("labelColor"), [2, frame[3] - (compact ? 20 : 22), frame[2] - 4, 16]);
-  tile.addSubview_(lbl);
+  const items = resolveItemList();
+  const rows = Math.ceil(items.length / cols);
+  panelH = topY + rows * th + (rows - 1) * gap + pad;
 
-  addGesture("UITapGestureRecognizer", "btn." + idx, tile);
-  ui.content.addSubview_(tile);
-  buttons.push({ idx, view: tile, item });
+  ui.card.layer().setCornerRadius_(radius);
+
+  if (titleText) {
+    ui.titleLabel = makeLabel(titleText, 13, 0.5, color("secondaryLabelColor"), [0, 10, panelW, 18]);
+    ui.content.addSubview_(ui.titleLabel);
+  }
+
+  const tw = (panelW - pad * 2 - gap * (cols - 1)) / cols;
+  const iconSize = th >= 56 ? 19 : 16;
+  const fontSize = cols >= 5 ? 9.5 : 10.5;
+
+  for (let i = 0; i < items.length; i++) {
+    const r = Math.floor(i / cols), c = i % cols;
+    const x = pad + c * (tw + gap), y = topY + r * (th + gap);
+    const frame = [x, y, tw, th];
+    const item = items[i];
+
+    const tile = make("UIView").initWithFrame_(frame);
+    tile.setBackgroundColor_(color("tertiarySystemFillColor"));
+    tile.layer().setCornerRadius_(Math.min(16, radius - 6));
+    tile.setTag_(TAG_BASE + i);
+
+    const img = make("UIImageView").initWithImage_(cls("UIImage").call("systemImageNamed:", item.icon));
+    img.setTintColor_(color("labelColor"));
+    img.setContentMode_(1);
+    img.setFrame_([(tw - iconSize) / 2, Math.round(th * 0.16), iconSize, iconSize]);
+    tile.addSubview_(img);
+
+    const lbl = makeLabel(item.title, fontSize, 0.25, color("labelColor"), [2, th - 20, tw - 4, 15]);
+    tile.addSubview_(lbl);
+
+    addGesture("UITapGestureRecognizer", "btn." + i, tile);
+    ui.content.addSubview_(tile);
+    buttons.push({ idx: i, view: tile, img, lbl, item });
+  }
+
+  refreshActiveColors();
+  placePanel();
 }
 
 function placeHandle(y) {
@@ -241,9 +406,9 @@ function placeHandle(y) {
 }
 
 function placePanel() {
-  const px = isRight() ? (W - PANEL_W - 14) : 14;
-  const py = clamp(handleY - PANEL_H / 2 + HANDLE_H / 2, 70, H - PANEL_H - 70);
-  ui.card.setFrame_([px, py, PANEL_W, PANEL_H]);
+  const px = isRight() ? (W - panelW - 14) : 14;
+  const py = clamp(handleY - panelH / 2 + HANDLE_H / 2, 60, H - panelH - 50);
+  ui.card.setFrame_([px, py, panelW, panelH]);
 }
 
 function applyAlpha() {
@@ -275,7 +440,6 @@ function showPanel() {
   tick();
   buildPanelButtons();
   placeHandle(handleY);
-  placePanel();
   ui.card.setHidden_(false);
   ui.shade.setUserInteractionEnabled_(true);
   ui.card.setAlpha_(0);
@@ -312,7 +476,6 @@ function updateVisibility() {
 function build() {
   const scene = send(sb(), "windowSceneManager") && send(sb().windowSceneManager(), "embeddedDisplayWindowScene");
   if (!scene) {
-    log(TAG, "未获取到 window scene，稍后重试");
     after(1.5, () => { if (!ui) build(); });
     return;
   }
@@ -376,10 +539,9 @@ function build() {
   applyAlpha();
   updateVisibility();
   startIdle();
-  log(TAG, "已就绪 · 侧边:", isRight() ? "右" : "左");
+  log(TAG, `v${VERSION} 已就绪 · 侧边:`, isRight() ? "右" : "左");
 }
 
-// Route all gestures through SBFloatingDockController hook (zero blocks)
 hook(TARGET, ACTION, (self, orig, g) => {
   const name = g && has(g, "name") ? String(g.name() || "") : "";
   if (!name.startsWith(PREFIX)) return orig();
@@ -414,17 +576,21 @@ hook(TARGET, ACTION, (self, orig, g) => {
     const entry = buttons.find(b => b.idx === idx);
     if (entry) {
       tick();
-      hidePanel();
-      after(0.08, () => {
-        if (entry.item.targetKey) openTarget(pref(entry.item.targetKey));
-        else if (entry.item.fn) entry.item.fn();
-      });
+      if (entry.item.targetKey) {
+        hidePanel();
+        after(0.08, () => openTarget(pref(entry.item.targetKey)));
+      } else if (entry.item.keepOpen) {
+        if (entry.item.fn) entry.item.fn();
+        after(0.15, () => { if (isOpen) refreshActiveColors(); });
+      } else {
+        hidePanel();
+        after(0.08, () => { if (entry.item.fn) entry.item.fn(); });
+      }
     }
     return;
   }
 });
 
-// Hide automatically when locked
 if (cls("SBLockScreenManager")) {
   hook("SBLockScreenManager", "lockUIFromSource:withOptions:", (self, orig, src, opts) => {
     locked = true;

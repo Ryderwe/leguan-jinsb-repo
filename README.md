@@ -7,7 +7,7 @@
 | 插件 | Bundle ID | 说明 |
 | --- | --- | --- |
 | **NotifShield · 通知降噪与锁屏隐私盾** | `com.leguan.jinsb.notifshield` | 按关键词 / App Bundle ID 静音营销骚扰通知；锁屏时自动遮罩指定 App 或验证码、余额、转账等敏感通知预览。支持「试运行模式（只写日志、不真拦截）」，白名单 App 永远放行。 |
-| **EdgeQuickPanel · 侧边全能效率面板** | `com.leguan.jinsb.edgequickpanel` | 屏幕边缘半透明毛玻璃把手，轻点弹出效率面板：深色模式、低电量、手电筒、旋转锁、勿扰、飞行模式、一键清后台、截屏、锁屏、控制中心，外加 3 个自定义 App / URL 快捷入口。把手可上下拖动、闲置自动缩进，自动隐藏于锁屏和横屏。 |
+| **EdgeQuickPanel · 侧边全能效率面板** | `com.leguan.jinsb.edgequickpanel` | **v1.1.0**：屏幕边缘毛玻璃把手，轻点弹出面板。支持 **DIY 布局**（`columns` 每行按钮数、`panelWidth` 面板宽度、`tileHeight` 按钮高度、`cornerRadius` 圆角、`accentColor` 高亮配色、`customOrder` 自由排序），开关类按钮**实时高亮**当前开启状态，内置 **26+ 个动作**（Wi-Fi、蓝牙、静音、常亮、音量、亮度、音乐播控、Siri、聚焦、清后台、截屏、控制中心、通知中心、多任务、锁屏、关机等），另有 **5 个自定义入口**，目标可填 App Bundle ID、URL，或 `shortcut:快捷指令名` 直接运行指定快捷指令。把手可上下拖动、闲置自动缩进，锁屏和横屏自动隐藏。 |
 
 ## 添加到 jinsb
 
@@ -29,7 +29,9 @@ https://raw.githubusercontent.com/Ryderwe/leguan-jinsb-repo/main/public/repo.jso
 python3 build.py
 ```
 
-脚本会重新生成 `public/repo.json` 和 `public/packages/*.json`（含 `sha256` 校验值）。提交并推送到 `main` 后，Raw 地址即时生效；如果 jinsb 有缓存，刷新源即可。
+脚本会重新生成 `public/repo.json` 和 `public/packages/*.json`（含 `sha256` 校验值）。提交并推送到 `main` 后，Raw 地址即时生效（GitHub Raw CDN 可能有约 5 分钟缓存）；如果 jinsb 有缓存，刷新源即可。
+
+> 📌 **更新插件后**：在 jinsb 里更新完插件，请在多任务界面把 jinsb 划掉、重新打开，再点一次 **Inject** 让新脚本生效。
 
 ## 说明与测试状态
 
