@@ -1,0 +1,23 @@
+{
+  "id": "com.leguan.jinsb.edgequickpanel",
+  "name": "侧边全能效率面板 · EdgeQuickPanel",
+  "version": "1.0.0",
+  "author": "Leguan & 罐罐",
+  "section": "08 效率与手势",
+  "only": "bar",
+  "description": "屏幕边缘半透明玻璃把手，轻点弹出毛玻璃效率面板：深色模式、低电量、手电筒、旋转锁、勿扰、飞行模式、一键清后台、截屏、锁屏、控制中心，以及 3 个自定义 App/URL 快捷入口。",
+  "prefs": [
+    { "key": "side", "title": "把手停靠侧", "kind": "choice", "options": ["Right", "Left"], "default": "Right" },
+    { "key": "showHandle", "title": "显示把手（关闭则仅保留透明触控区）", "kind": "switch", "default": true },
+    { "key": "shrink", "title": "闲置 5 秒后自动缩进边缘", "kind": "switch", "default": true },
+    { "key": "haptics", "title": "触觉震动反馈", "kind": "switch", "default": true },
+    { "key": "opacity", "title": "把手透明度", "kind": "slider", "min": 0.2, "max": 1.0, "step": 0.05, "default": 0.85 },
+    { "key": "quick1Label", "title": "快捷入口 1 名称", "kind": "text", "default": "设置" },
+    { "key": "quick1Target", "title": "快捷入口 1（Bundle ID 或 URL）", "kind": "text", "default": "com.apple.Preferences" },
+    { "key": "quick2Label", "title": "快捷入口 2 名称", "kind": "text", "default": "相机" },
+    { "key": "quick2Target", "title": "快捷入口 2（Bundle ID 或 URL）", "kind": "text", "default": "com.apple.camera" },
+    { "key": "quick3Label", "title": "快捷入口 3 名称", "kind": "text", "default": "快捷指令" },
+    { "key": "quick3Target", "title": "快捷入口 3（Bundle ID 或 URL）", "kind": "text", "default": "shortcuts://" },
+    { "kind": "note", "title": "用法：轻点边缘把手展开面板，上下拖动把手可调整高度（自动记住位置）。快捷入口填 com.xxx.xxx 会直接打开对应 App，填 https:// 或 app:// 会直接跳转链接。" }
+  ]
+}

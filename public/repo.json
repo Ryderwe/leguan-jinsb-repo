@@ -1,0 +1,27 @@
+{
+ "name": "Leguan 专属实用源",
+ "description": "自用 iOS 27 jinsb 实用插件源：通知降噪 & 锁屏隐私盾、侧边悬浮全能效率面板。",
+ "packages": [
+  {
+   "id": "com.leguan.jinsb.edgequickpanel",
+   "name": "侧边全能效率面板 · EdgeQuickPanel",
+   "version": "1.0.0",
+   "author": "Leguan & 罐罐",
+   "description": "屏幕边缘半透明玻璃把手，轻点弹出毛玻璃效率面板：深色模式、低电量、手电筒、旋转锁、勿扰、飞行模式、一键清后台、截屏、锁屏、控制中心，以及 3 个自定义 App/URL 快捷入口。",
+   "section": "08 效率与手势",
+   "only": "bar",
+   "file": "packages/com.leguan.jinsb.edgequickpanel-1.0.0.json",
+   "sha256": "5f8d5970b3c5aa8754ae16b8a31b5358d189561594b397558064ff66263f1f10"
+  },
+  {
+   "id": "com.leguan.jinsb.notifshield",
+   "name": "通知降噪与锁屏隐私盾 · NotifShield",
+   "version": "1.0.0",
+   "author": "Leguan & 罐罐",
+   "description": "纯本地按关键词/App 静音营销通知，并在锁屏时自动隐藏指定 App 或验证码/资金类敏感通知预览。支持「仅记录日志」试运行，零联网。",
+   "section": "02 锁屏与通知",
+   "file": "packages/com.leguan.jinsb.notifshield-1.0.0.json",
+   "sha256": "0dc91104f5f3e05b6d6979579a4147fc8f281bff2d1caae6709111a25a9ced90"
+  }
+ ]
+}

@@ -1,0 +1,21 @@
+{
+  "id": "com.leguan.jinsb.notifshield",
+  "name": "通知降噪与锁屏隐私盾 · NotifShield",
+  "version": "1.0.0",
+  "author": "Leguan & 罐罐",
+  "section": "02 锁屏与通知",
+  "description": "纯本地按关键词/App 静音营销通知，并在锁屏时自动隐藏指定 App 或验证码/资金类敏感通知预览。支持「仅记录日志」试运行，零联网。",
+  "prefs": [
+    { "key": "enableFilter", "title": "开启营销通知拦截", "kind": "switch", "default": true },
+    { "key": "dryRun", "title": "试运行模式（仅写日志，不真拦截）", "kind": "switch", "default": false },
+    { "key": "blockKeywords", "title": "拦截关键词（逗号分隔）", "kind": "text", "default": "广告,优惠券,满减,限时,抽奖,秒杀,推广,活动,直播,签到,特惠,立减,领券" },
+    { "key": "blockApps", "title": "直接静音的 App Bundle ID（逗号分隔）", "kind": "text", "default": "" },
+    { "key": "whitelistApps", "title": "白名单 App（永远放行，逗号分隔）", "kind": "text", "default": "com.apple.MobileSMS,com.apple.mobilephone,com.apple.mobiletimer" },
+    { "key": "enablePrivacy", "title": "开启锁屏敏感预览遮罩", "kind": "switch", "default": true },
+    { "key": "privacyApps", "title": "锁屏遮罩 App Bundle ID（逗号分隔）", "kind": "text", "default": "com.tencent.xin,com.alipay.iphoneclient,com.apple.MobileSMS" },
+    { "key": "privacyKeywords", "title": "锁屏遮罩关键词（逗号分隔）", "kind": "text", "default": "验证码,校验码,动态码,余额,转账,付款,扣款,收款,密码,账单" },
+    { "key": "privacyMaskText", "title": "遮罩替换文案", "kind": "text", "default": "已隐藏敏感预览 · 解锁后查看" },
+    { "key": "maskTitleToo", "title": "同时遮罩通知标题", "kind": "switch", "default": false },
+    { "kind": "note", "title": "说明：仅在主线程拦截通知列表/锁屏视图，不会影响闹钟、来电和白名单 App。修改设置后即时生效；打开 jinsb 日志页搜 [NotifShield] 可查看命中记录。" }
+  ]
+}
