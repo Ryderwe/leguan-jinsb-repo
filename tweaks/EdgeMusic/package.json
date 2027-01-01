@@ -1,0 +1,20 @@
+{
+  "id": "com.leguan.jinsb.edgemusic",
+  "name": "侧边栏音乐播放器 · EdgeMusic",
+  "version": "1.0.0",
+  "author": "樂樂觀",
+  "section": "08 效率与手势",
+  "only": "bar",
+  "description": "侧边悬浮毛玻璃音乐播放器：专辑封面（点封面直达音乐 App）、实时进度条、上下一曲/播停控制，以及可选的 lrclib.net 同步滚动歌词。默认停靠左侧，与 EdgeQuickPanel 不冲突。",
+  "prefs": [
+    { "key": "side", "title": "把手停靠侧", "kind": "choice", "options": ["Left", "Right"], "default": "Left" },
+    { "key": "enableLyrics", "title": "从 lrclib.net 获取同步歌词", "kind": "switch", "default": true },
+    { "key": "showHandle", "title": "显示侧边把手", "kind": "switch", "default": true },
+    { "key": "shrink", "title": "闲置 5 秒后缩进边缘", "kind": "switch", "default": true },
+    { "key": "haptics", "title": "触觉震动反馈", "kind": "switch", "default": true },
+    { "key": "opacity", "title": "把手透明度", "kind": "slider", "min": 0.25, "max": 1.0, "step": 0.05, "default": 0.88 },
+    { "key": "panelWidth", "title": "播放器宽度", "kind": "slider", "min": 240, "max": 340, "step": 10, "default": 286 },
+    { "key": "cornerRadius", "title": "圆角大小", "kind": "slider", "min": 16, "max": 32, "step": 2, "default": 24 },
+    { "kind": "note", "title": "隐私说明：开启歌词后，每次切歌会把歌名、歌手、专辑与时长发往免费歌词库 lrclib.net 查询；歌词仅存内存不落盘。关闭开关则完全零联网。" }
+  ]
+}
