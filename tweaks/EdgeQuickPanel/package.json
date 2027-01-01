@@ -1,22 +1,36 @@
 {
   "id": "com.leguan.jinsb.edgequickpanel",
   "name": "侧边全能效率面板 · EdgeQuickPanel",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "author": "樂樂觀",
   "section": "08 效率与手势",
   "only": "bar",
-  "description": "v1.4.0：重磅升级！新增亮度/音量胶囊滑块、顶部实时电量条、极简纯图标模式、多页签分类（开关/动作/应用）、主题皮肤（毛玻璃/纯黑OLED/净白）与把手高度/颜色微调，全部带独立开关！完整保留中英双语、按名开 App、最近 App 与快捷指令。",
+  "description": "v1.5.0：全都要！新增把手双击/长按隐藏手势（锁屏/截屏/手电筒/清后台/控制中心）、指定 App 自动隐藏把手、面板弹出位置（贴把手/居中/底部单手）与动画速度、滑块实时百分比显示及一键重置布局按钮，全部带独立开关！完整保留 v1.4.0 全部功能与中英双语。",
   "prefs": [
     { "kind": "note", "title": "── 语言 / Language ──" },
     { "key": "lang", "title": "界面语言 / Language", "kind": "choice", "options": ["Auto", "中文", "English"], "default": "Auto" },
 
     { "kind": "note", "title": "── 新功能开关 / Feature Toggles ──" },
     { "key": "showSliders", "title": "显示亮度与音量滑块 / Brightness & Volume Sliders", "kind": "switch", "default": true },
+    { "key": "showSliderPct", "title": "滑块显示实时百分比 / Slider Percentage", "kind": "switch", "default": true },
     { "key": "showBattery", "title": "显示顶部实时电量 / Battery Indicator", "kind": "switch", "default": true },
     { "key": "iconOnly", "title": "极简纯图标模式（隐藏文字）/ Icon-Only Mode", "kind": "switch", "default": false },
     { "key": "useTabs", "title": "多页签分类切换 / Category Tabs", "kind": "switch", "default": false },
+    { "key": "showResetBtn", "title": "顶部显示一键重置按钮 / Reset Layout Button", "kind": "switch", "default": true },
     { "key": "showRecents", "title": "底部显示最近 App / Show Recent Apps", "kind": "switch", "default": true },
     { "key": "recentCount", "title": "最近 App 数量 / Recent Apps Count", "kind": "slider", "min": 3, "max": 6, "step": 1, "default": 4 },
+
+    { "kind": "note", "title": "── 把手手势与自动隐藏 / Gestures & Auto-Hide ──" },
+    { "key": "enableDoubleTap", "title": "启用把手双击动作 / Handle Double-Tap", "kind": "switch", "default": false },
+    { "key": "doubleTapAction", "title": "双击把手动作 / Double-Tap Action", "kind": "choice", "options": ["lock", "shot", "flash", "killbg", "cc"], "default": "lock" },
+    { "key": "enableLongPress", "title": "启用把手长按动作 / Handle Long-Press", "kind": "switch", "default": true },
+    { "key": "longPressAction", "title": "长按把手动作 / Long-Press Action", "kind": "choice", "options": ["shot", "flash", "lock", "killbg", "cc"], "default": "shot" },
+    { "key": "enableAutoHide", "title": "指定 App 自动隐藏把手 / Auto-Hide in Apps", "kind": "switch", "default": false },
+    { "key": "hideApps", "title": "自动隐藏名单（逗号分隔 App 名或 Bundle ID）", "kind": "text", "default": "com.apple.camera" },
+
+    { "kind": "note", "title": "── 面板位置与动画 / Position & Animation ──" },
+    { "key": "panelPosition", "title": "面板弹出位置 / Panel Position", "kind": "choice", "options": ["Handle", "Center", "Bottom"], "default": "Handle" },
+    { "key": "panelAnim", "title": "弹出动画速度 / Animation Speed", "kind": "choice", "options": ["Smooth", "Fast", "None"], "default": "Smooth" },
 
     { "kind": "note", "title": "── 把手与主题 / Handle & Theme ──" },
     { "key": "side", "title": "把手停靠侧 / Dock Side", "kind": "choice", "options": ["Right", "Left"], "default": "Right" },

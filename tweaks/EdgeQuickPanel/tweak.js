@@ -7,13 +7,14 @@
 // Zero ObjC blocks (uses SBFloatingDockController target/action + UIView beginAnimations).
 
 const TAG = "[EdgeQuickPanel]";
-const VERSION = "1.4.0";
+const VERSION = "1.5.0";
 
 const TAB_KEYS = ["all", "toggles", "actions", "apps"];
 const TOGGLE_IDS = new Set(["wifi", "bt", "dark", "lowpower", "flash", "rotate", "dnd", "silent", "airplane", "awake"]);
 const ACTION_IDS = new Set(["killbg", "shot", "cc", "nc", "switcher", "lock", "spotlight", "siri", "power", "volup", "voldown", "briup", "bridown", "play", "next", "prev"]);
 const APP_IDS = new Set(["q1", "q2", "q3", "q4", "q5"]);
 let currentTab = "all";
+let autoHidden = false;
 
 function isEn() {
   const opt = String(pref("lang") || "Auto").trim();
@@ -655,13 +656,51 @@ function refreshActiveColors() {
 
 function updateSliderVisual(kind, ratio) {
   const r = clamp(ratio, 0, 1);
+  const pctText = Math.round(r * 100) + "%";
   if (kind === "bri" && ui && ui.briFill && ui.briTrack) {
     const f = ui.briTrack.bounds();
     ui.briFill.setFrame_([0, 0, Math.max(f[3], f[2] * r), f[3]]);
+    if (ui.briPct) ui.briPct.setText_(pctText);
   } else if (kind === "vol" && ui && ui.volFill && ui.volTrack) {
     const f = ui.volTrack.bounds();
     ui.volFill.setFrame_([0, 0, Math.max(f[3], f[2] * r), f[3]]);
+    if (ui.volPct) ui.volPct.setText_(pctText);
   }
+}
+
+function isCurrentAppAutoHidden() {
+  if (!pref("enableAutoHide")) return false;
+  const raw = String(pref("hideApps") || "").trim();
+  if (!raw) return false;
+  const list = raw.split(/[,，\n;；]+/).map(s => s.trim().toLowerCase()).filter(Boolean);
+  if (!list.length) return false;
+  try {
+    const front = send(sb(), "_accessibilityFrontMostApplication");
+    if (!front) return false;
+    const bid = String(send(front, "bundleIdentifier") || "").toLowerCase();
+    const dname = String(send(front, "displayName") || "").toLowerCase();
+    return list.some(x => (bid && (bid === x || bid.includes(x))) || (dname && dname.includes(x)));
+  } catch (e) {
+    return false;
+  }
+}
+
+function runQuickAction(id) {
+  const def = REGISTRY[id];
+  if (def && def.fn) {
+    tick();
+    def.fn();
+  }
+}
+
+function resetPanelState() {
+  currentTab = "all";
+  handleY = H * 0.42;
+  if (state) state.call("setDouble:forKey:", handleY, "handleY");
+  placeHandle(handleY);
+  if (isOpen) buildPanelButtons();
+  tick();
+  log(TAG, isEn() ? "Layout reset" : "已重置布局与位置");
 }
 
 function clearPanelChrome() {
@@ -672,7 +711,8 @@ function clearPanelChrome() {
   if (ui.titleLabel) { ui.titleLabel.removeFromSuperview(); ui.titleLabel = null; }
   if (ui.recentSep) { ui.recentSep.removeFromSuperview(); ui.recentSep = null; }
   if (ui.recentTitle) { ui.recentTitle.removeFromSuperview(); ui.recentTitle = null; }
-  ui.briTrack = null; ui.briFill = null; ui.volTrack = null; ui.volFill = null;
+  ui.briTrack = null; ui.briFill = null; ui.briPct = null;
+  ui.volTrack = null; ui.volFill = null; ui.volPct = null;
 }
 
 function filterByTab(items, useTabs) {
@@ -706,18 +746,31 @@ function buildPanelButtons() {
   const showSliders = pref("showSliders") !== false;
 
   let curY = pad;
-  // ---- Top Header: Title + Live Battery ----
-  if (titleText || showBattery) {
+  // ---- Top Header: Title + Reset Btn + Live Battery ----
+  const showResetBtn = pref("showResetBtn") !== false;
+  if (titleText || showBattery || showResetBtn) {
+    const rightReserve = (showBattery ? 64 : 0) + (showResetBtn ? 28 : 0);
     if (titleText) {
-      ui.titleLabel = makeLabel(titleText, 13, 0.55, thTheme.sub, [pad, curY - 1, panelW - pad * 2 - (showBattery ? 76 : 0), 18]);
-      ui.titleLabel.setTextAlignment_(showBattery ? 0 : 1);
+      ui.titleLabel = makeLabel(titleText, 13, 0.55, thTheme.sub, [pad, curY - 1, panelW - pad * 2 - rightReserve, 18]);
+      ui.titleLabel.setTextAlignment_((showBattery || showResetBtn) ? 0 : 1);
       ui.content.addSubview_(ui.titleLabel);
+    }
+    if (showResetBtn) {
+      const rx = panelW - pad - (showBattery ? 62 : 0) - 24;
+      const rb = make("UIView").initWithFrame_([rx, curY - 2, 22, 20]);
+      rb.setBackgroundColor_(thTheme.tileBg);
+      rb.layer().setCornerRadius_(10);
+      const rl = makeLabel("↺", 12, 0.6, thTheme.sub, [0, 0, 22, 20]);
+      rb.addSubview_(rl);
+      addGesture("UITapGestureRecognizer", "reset", rb);
+      ui.content.addSubview_(rb);
+      ui.extraViews.push(rb);
     }
     if (showBattery) {
       const bat = readBattery();
       const batColor = bat.charging ? color("systemGreenColor") : (bat.pct >= 0 && bat.pct <= 20 ? color("systemRedColor") : thTheme.sub);
-      const batText = (bat.charging ? "⚡ " : "") + (bat.pct >= 0 ? bat.pct + "%" : "--%");
-      const bl = makeLabel(batText, 11.5, 0.6, batColor, [panelW - pad - 72, curY - 1, 72, 18]);
+      const batText = (bat.charging ? "⚡" : "") + (bat.pct >= 0 ? bat.pct + "%" : "--%");
+      const bl = makeLabel(batText, 11.5, 0.6, batColor, [panelW - pad - 58, curY - 1, 58, 18]);
       bl.setTextAlignment_(2);
       ui.content.addSubview_(bl);
       ui.extraViews.push(bl);
@@ -801,6 +854,7 @@ function buildPanelButtons() {
     const sW = (panelW - pad * 2 - gap) / 2;
     const accent = accentUIColor();
 
+    const showSliderPct = pref("showSliderPct") !== false;
     const makeSliderBar = (kind, x, iconName, initRatio) => {
       const tr = make("UIView").initWithFrame_([x, curY, sW, sH]);
       tr.setBackgroundColor_(thTheme.track);
@@ -818,17 +872,24 @@ function buildPanelButtons() {
       ic.setFrame_([8, 6, 16, 16]);
       tr.addSubview_(ic);
 
+      let pctLbl = null;
+      if (showSliderPct) {
+        pctLbl = makeLabel(Math.round(clamp(initRatio, 0, 1) * 100) + "%", 10, 0.65, color("whiteColor"), [sW - 42, 0, 34, sH]);
+        pctLbl.setTextAlignment_(2);
+        tr.addSubview_(pctLbl);
+      }
+
       addGesture("UIPanGestureRecognizer", "slide." + kind, tr);
       addGesture("UITapGestureRecognizer", "slidetap." + kind, tr);
       ui.content.addSubview_(tr);
       ui.extraViews.push(tr);
-      return { tr, fl };
+      return { tr, fl, pctLbl };
     };
 
     const bri = makeSliderBar("bri", pad, "sun.max.fill", getCurrentBrightness());
-    ui.briTrack = bri.tr; ui.briFill = bri.fl;
+    ui.briTrack = bri.tr; ui.briFill = bri.fl; ui.briPct = bri.pctLbl;
     const vol = makeSliderBar("vol", pad + sW + gap, "speaker.wave.2.fill", getCurrentVolume());
-    ui.volTrack = vol.tr; ui.volFill = vol.fl;
+    ui.volTrack = vol.tr; ui.volFill = vol.fl; ui.volPct = vol.pctLbl;
     curY += sH;
   }
 
@@ -895,9 +956,19 @@ function placeHandle(y) {
 }
 
 function placePanel() {
-  const px = isRight() ? (W - panelW - 14) : 14;
-  const py = clamp(handleY - panelH / 2 + handleHeightVal() / 2, 54, H - panelH - 44);
-  ui.card.setFrame_([px, py, panelW, panelH]);
+  const pos = String(pref("panelPosition") || "Handle");
+  let px, py;
+  if (pos === "Center") {
+    px = Math.round((W - panelW) / 2);
+    py = Math.round((H - panelH) / 2);
+  } else if (pos === "Bottom") {
+    px = Math.round((W - panelW) / 2);
+    py = H - panelH - 52;
+  } else {
+    px = isRight() ? (W - panelW - 14) : 14;
+    py = clamp(handleY - panelH / 2 + handleHeightVal() / 2, 54, H - panelH - 44);
+  }
+  ui.card.setFrame_([px, clamp(py, 44, H - panelH - 36), panelW, panelH]);
 }
 
 function applyAlpha() {
@@ -921,6 +992,13 @@ function startIdle() {
   }
 }
 
+function animDuration(kind) {
+  const sp = String(pref("panelAnim") || "Smooth");
+  if (sp === "None") return 0;
+  if (sp === "Fast") return 0.1;
+  return kind === "show" ? 0.22 : 0.2;
+}
+
 function showPanel() {
   if (!ui || isOpen) return;
   isOpen = true;
@@ -931,9 +1009,17 @@ function showPanel() {
   placeHandle(handleY);
   ui.card.setHidden_(false);
   ui.shade.setUserInteractionEnabled_(true);
+  const d = animDuration("show");
+  if (d <= 0) {
+    ui.shade.setAlpha_(1);
+    ui.card.setAlpha_(1);
+    ui.card.setTransform_([1, 0, 0, 1, 0, 0]);
+    ui.handle.setAlpha_(0);
+    return;
+  }
   ui.card.setAlpha_(0);
   ui.card.setTransform_([0.92, 0, 0, 0.92, 0, 0]);
-  animate(0.22, () => {
+  animate(d, () => {
     ui.shade.setAlpha_(1);
     ui.card.setAlpha_(1);
     ui.card.setTransform_([1, 0, 0, 1, 0, 0]);
@@ -945,13 +1031,22 @@ function hidePanel() {
   if (!ui || !isOpen) return;
   isOpen = false;
   ui.shade.setUserInteractionEnabled_(false);
-  animate(0.2, () => {
+  const d = animDuration("hide");
+  if (d <= 0) {
+    ui.shade.setAlpha_(0);
+    ui.card.setAlpha_(0);
+    ui.card.setHidden_(true);
+    applyAlpha();
+    startIdle();
+    return;
+  }
+  animate(d, () => {
     ui.shade.setAlpha_(0);
     ui.card.setAlpha_(0);
     ui.card.setTransform_([0.94, 0, 0, 0.94, 0, 0]);
     applyAlpha();
   });
-  after(0.22, () => {
+  after(d + 0.03, () => {
     if (!isOpen && ui) ui.card.setHidden_(true);
   });
   startIdle();
@@ -959,7 +1054,7 @@ function hidePanel() {
 
 function updateVisibility() {
   if (!ui) return;
-  ui.window.setHidden_(!on || locked || landscape);
+  ui.window.setHidden_(!on || locked || landscape || (autoHidden && !isOpen));
 }
 
 function build() {
@@ -1014,9 +1109,23 @@ function build() {
 
   ui.haptic = make("UIImpactFeedbackGenerator").initWithStyle_(1);
 
-  addGesture("UITapGestureRecognizer", "tap", ui.handle);
+  const tapG = addGesture("UITapGestureRecognizer", "tap", ui.handle);
+  const dtapG = addGesture("UITapGestureRecognizer", "dbltap", ui.handle);
+  send(dtapG, "setNumberOfTapsRequired:", 2);
+  send(tapG, "requireGestureRecognizerToFail:", dtapG);
+  const lpG = addGesture("UILongPressGestureRecognizer", "longpress", ui.handle);
+  send(lpG, "setMinimumPressDuration:", 0.45);
   addGesture("UIPanGestureRecognizer", "pan", ui.handle);
   addGesture("UITapGestureRecognizer", "shade", ui.shade);
+
+  every(2.5, () => {
+    if (!on || locked || !ui) return;
+    const hide = isCurrentAppAutoHidden();
+    if (hide !== autoHidden) {
+      autoHidden = hide;
+      updateVisibility();
+    }
+  });
 
   landscape = Number(send(sb(), "activeInterfaceOrientation")) >= 3;
   try {
@@ -1042,6 +1151,25 @@ hook(TARGET, ACTION, (self, orig, g) => {
   if (kind === "tap") {
     if (isOpen) hidePanel();
     else showPanel();
+    return;
+  }
+  if (kind === "dbltap") {
+    if (pref("enableDoubleTap") === true) {
+      runQuickAction(String(pref("doubleTapAction") || "lock"));
+    } else {
+      if (isOpen) hidePanel();
+      else showPanel();
+    }
+    return;
+  }
+  if (kind === "longpress") {
+    if (Number(g.state()) === 1 && pref("enableLongPress") !== false) {
+      runQuickAction(String(pref("longPressAction") || "shot"));
+    }
+    return;
+  }
+  if (kind === "reset") {
+    resetPanelState();
     return;
   }
   if (kind === "shade") {

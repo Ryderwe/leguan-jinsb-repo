@@ -16,13 +16,13 @@
   {
    "id": "com.leguan.jinsb.edgequickpanel",
    "name": "侧边全能效率面板 · EdgeQuickPanel",
-   "version": "1.4.0",
+   "version": "1.5.0",
    "author": "樂樂觀",
-   "description": "v1.4.0：重磅升级！新增亮度/音量胶囊滑块、顶部实时电量条、极简纯图标模式、多页签分类（开关/动作/应用）、主题皮肤（毛玻璃/纯黑OLED/净白）与把手高度/颜色微调，全部带独立开关！完整保留中英双语、按名开 App、最近 App 与快捷指令。",
+   "description": "v1.5.0：全都要！新增把手双击/长按隐藏手势（锁屏/截屏/手电筒/清后台/控制中心）、指定 App 自动隐藏把手、面板弹出位置（贴把手/居中/底部单手）与动画速度、滑块实时百分比显示及一键重置布局按钮，全部带独立开关！完整保留 v1.4.0 全部功能与中英双语。",
    "section": "08 效率与手势",
    "only": "bar",
-   "file": "packages/com.leguan.jinsb.edgequickpanel-1.4.0.json",
-   "sha256": "ffe00800c98346de078a2605fd329addf877605493712e6566d2fd05eef20567"
+   "file": "packages/com.leguan.jinsb.edgequickpanel-1.5.0.json",
+   "sha256": "f4b3aaee58af8e6cb7da1d2413c407318234276b364dfe49393332957211949f"
   },
   {
    "id": "com.leguan.jinsb.notifshield",
