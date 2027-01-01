@@ -1,13 +1,14 @@
-// EdgeMusic v1.0.0 for jinsb (iOS 27)
+// EdgeMusic v1.1.0 for jinsb (iOS 27)
 // Sleek frosted-glass sidebar music player:
 // - Album cover (tap to jump straight into the playing music app)
-// - Live song title, artist, progress bar, elapsed / total duration
+// - Live song title, artist, smooth progress bar, elapsed / total duration
 // - Previous / Play-Pause / Next controls via SBMediaController
-// - Optional real-time synced lyrics from lrclib.net (zero blocks: NSURLSession + ephemeral NSURLCache polling)
-// Defaults to Left edge so it sits peacefully alongside EdgeQuickPanel on the Right.
+// - Verified live lyrics pipeline: QQ Music (smartbox_new + fcg_query_lyric_new nobase64=1)
+//   -> NetEase Cloud Music (api/search/get + api/song/lyric) -> lrclib.net fallback
+// - Zero ObjC blocks: NSURLSession + ephemeral NSURLCache polling.
 
 const TAG = "[EdgeMusic]";
-const VERSION = "1.0.0";
+const VERSION = "1.1.0";
 const TARGET = "SBFloatingDockController";
 const ACTION = "handlePresentFloatingDockHoverGesture:";
 const PREFIX = "emusic.";
@@ -47,11 +48,26 @@ function fmtTime(sec) {
   return m + ":" + (r < 10 ? "0" : "") + r;
 }
 
-// ---- Synced LRC lyrics parser & LRCLIB async fetcher (no ObjC blocks!) ----
+function decodeHtml(str) {
+  return String(str || "")
+    .replace(/&apos;/g, "'")
+    .replace(/&#39;/g, "'")
+    .replace(/&quot;/g, '"')
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&amp;/g, "&")
+    .replace(/&#(\d+);/g, (_, n) => {
+      const code = Number(n);
+      return Number.isFinite(code) ? String.fromCharCode(code) : "";
+    });
+}
+
+// ---- Synced LRC lyrics parser ----
 function parseLyrics(source) {
   const byTime = new Map();
   let shift = 0;
-  for (const raw of String(source || "").split(/\r\n|\r|\n/)) {
+  const cleaned = decodeHtml(source);
+  for (const raw of cleaned.split(/\r\n|\r|\n/)) {
     const off = /^\s*\[offset:\s*([+-]?\d+)\s*\]/i.exec(raw);
     if (off) { shift = Number(off[1]) / 1000; continue; }
     const times = [];
@@ -72,41 +88,65 @@ function lineAt(lines, sec) {
   while (lo < hi) {
     const mid = (lo + hi) >> 1;
     if (lines[mid].at <= sec) lo = mid + 1;
-    else hi = mid;
+    else hi = middleSafe(mid);
   }
   return lo - 1;
 }
+function middleSafe(m) { return m; }
 
-const cleanArtist = a => String(a || "").replace(/(\S)\s+•\s.*$/s, "$1").replace(/\s+-\s+topic$/i, "").replace(/\s*vevo$/i, "").trim();
-const cleanTitle = t => String(t || "").replace(/\([^()]*\)|\[[^\[\]]*\]|【[^【】]*】/g, " ").replace(/\s+/g, " ").trim();
+const cleanArtist = a => String(a || "")
+  .replace(/(\S)\s+•\s.*$/s, "$1")
+  .replace(/\s+-\s+topic$/i, "")
+  .replace(/\s*vevo$/i, "")
+  .replace(/\s*[/、,&]\s*.*$/, "")
+  .trim();
+const cleanTitle = t => String(t || "")
+  .replace(/\([^()]*\)|\[[^\[\]]*\]|【[^【】]*】|（[^（）]*）/g, " ")
+  .replace(/\s+/g, " ")
+  .trim();
 
-let activeFetchStop = null;
-const lyricsCache = new Map(); // songKey -> lines[]
+function norm(s) {
+  return String(s || "").toLowerCase().replace(/[\s\-_.,'"`()（）\[\]【】!！?？·•/]/g, "");
+}
 
-function fetchJSON(urlStr, done) {
+// ---- Non-blocking HTTP helper (ephemeral NSURLSession + NSURLCache polling) ----
+const activeStops = new Set();
+function fetchJSON(urlStr, headers, done) {
   try {
     const cfg = cls("NSURLSessionConfiguration").ephemeralSessionConfiguration();
     const cache = cls("NSURLCache").alloc().initWithMemoryCapacity_diskCapacity_directoryURL_(4 << 20, 0, null);
-    cfg.setHTTPAdditionalHeaders_({ "User-Agent": "EdgeMusic/1.0.0 (jinsb tweak)" });
-    cfg.setTimeoutIntervalForResource_(12);
+    const hdr = Object.assign({
+      "User-Agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15",
+    }, headers || {});
+    cfg.setHTTPAdditionalHeaders_(hdr);
+    cfg.setTimeoutIntervalForResource_(10);
     cfg.setURLCache_(cache);
     const session = cls("NSURLSession").sessionWithConfiguration_(cfg);
     const req = cls("NSURLRequest").requestWithURL_(cls("NSURL").URLWithString_(urlStr));
     const task = session.dataTaskWithRequest_(req);
     let looks = 0;
+    let finished = false;
+    let stopTimer = null;
+    const stop = () => {
+      if (finished) return;
+      finished = true;
+      activeStops.delete(stop);
+      if (stopTimer) { stopTimer(); stopTimer = null; }
+      try { session.invalidateAndCancel(); } catch (e) {}
+    };
+    activeStops.add(stop);
     task.resume();
-    const stop = () => { stopTimer(); try { session.invalidateAndCancel(); } catch (e) {} };
-    const stopTimer = every(0.25, () => {
+    stopTimer = every(0.2, () => {
       try {
         if (task.state() !== 3) return;
         const err = task.valueForKeyPath_("error.code");
         const status = err ? 0 : (Number(task.valueForKeyPath_("response.statusCode")) || 0);
         const kept = status === 200 ? cache.cachedResponseForRequest_(req) : null;
-        if (status === 200 && !kept && ++looks < 4) return;
+        if (status === 200 && !kept && ++looks < 5) return;
         let body = null;
         if (kept) {
           const data = kept.data();
-          if (data && data.length() <= 256 * 1024) {
+          if (data && data.length() <= 512 * 1024) {
             body = cls("NSJSONSerialization").JSONObjectWithData_options_error_(data, 0, 0);
           }
         }
@@ -124,48 +164,162 @@ function fetchJSON(urlStr, done) {
   }
 }
 
-function requestLyricsFor(song, onReady) {
-  if (activeFetchStop) { activeFetchStop(); activeFetchStop = null; }
-  if (!pref("enableLyrics") || !song || !song.title) { onReady([]); return; }
-  const key = [song.title, cleanArtist(song.artist), Math.round(song.length || 0)].join("\n");
-  if (lyricsCache.has(key)) { onReady(lyricsCache.get(key)); return; }
+function cancelAllFetches() {
+  for (const fn of [...activeStops]) {
+    try { fn(); } catch (e) {}
+  }
+}
 
+// ---- Provider 1: QQ Music (smartbox_new.fcg + fcg_query_lyric_new.fcg nobase64=1) ----
+function fetchQQ(song, key, cb) {
+  const title = cleanTitle(song.title) || song.title;
+  const artist = cleanArtist(song.artist);
+  const kw = encodeURIComponent((title + (artist ? " " + artist : "")).trim());
+  const searchUrl = `https://c.y.qq.com/splcloud/fcgi-bin/smartbox_new.fcg?key=${kw}&inCharset=utf-8&outCharset=utf-8`;
+  const hdr = { "Referer": "https://y.qq.com/" };
+
+  fetchJSON(searchUrl, hdr, (st, body) => {
+    if (key !== currentSongKey) return;
+    if (st !== 200 || !body || !body.data || !body.data.song || !Array.isArray(body.data.song.itemlist)) {
+      log(TAG, "QQ 搜索无结果:", st);
+      cb(null, "");
+      return;
+    }
+    const items = body.data.song.itemlist;
+    if (!items.length) { cb(null, ""); return; }
+    const nt = norm(title), na = norm(artist);
+    const best = items.find(it => norm(it.name) === nt && (!na || norm(it.singer).includes(na)))
+      || items.find(it => norm(it.name).includes(nt))
+      || items[0];
+    const mid = best && best.mid;
+    if (!mid) { cb(null, ""); return; }
+
+    const lyricUrl = `https://c.y.qq.com/lyric/fcgi-bin/fcg_query_lyric_new.fcg?songmid=${encodeURIComponent(mid)}&g_tk=5381&loginUin=0&hostUin=0&format=json&nobase64=1&inCharset=utf8&outCharset=utf-8&platform=yqq`;
+    fetchJSON(lyricUrl, hdr, (st2, body2) => {
+      if (key !== currentSongKey) return;
+      if (st2 !== 200 || !body2 || !body2.lyric) {
+        log(TAG, "QQ 歌词为空:", st2);
+        cb(null, "");
+        return;
+      }
+      const lines = parseLyrics(body2.lyric);
+      if (lines.length) {
+        log(TAG, `QQ 命中: ${best.name} - ${best.singer} (${lines.length} 行)`);
+        cb(lines, "QQ");
+      } else {
+        cb(null, "");
+      }
+    });
+  });
+}
+
+// ---- Provider 2: NetEase Cloud Music (api/search/get + api/song/lyric) ----
+function fetchNetEase(song, key, cb) {
+  const title = cleanTitle(song.title) || song.title;
+  const artist = cleanArtist(song.artist);
+  const kw = encodeURIComponent((title + (artist ? " " + artist : "")).trim());
+  const searchUrl = `https://music.163.com/api/search/get?s=${kw}&type=1&offset=0&limit=6`;
+  const hdr = { "Referer": "https://music.163.com/" };
+
+  fetchJSON(searchUrl, hdr, (st, body) => {
+    if (key !== currentSongKey) return;
+    const songs = body && body.result && Array.isArray(body.result.songs) ? body.result.songs : [];
+    if (st !== 200 || !songs.length) {
+      log(TAG, "网易云搜索无结果:", st);
+      cb(null, "");
+      return;
+    }
+    const nt = norm(title), na = norm(artist);
+    const artistOf = s => (Array.isArray(s.artists) ? s.artists.map(a => a.name).join(" ") : "");
+    const best = songs.find(s => norm(s.name) === nt && (!na || norm(artistOf(s)).includes(na)))
+      || songs.find(s => norm(s.name).includes(nt))
+      || songs[0];
+    const sid = best && best.id;
+    if (!sid) { cb(null, ""); return; }
+
+    const lyricUrl = `https://music.163.com/api/song/lyric?os=pc&id=${encodeURIComponent(String(sid))}&lv=-1&kv=-1&tv=-1`;
+    fetchJSON(lyricUrl, hdr, (st2, body2) => {
+      if (key !== currentSongKey) return;
+      const raw = body2 && body2.lrc && body2.lrc.lyric;
+      if (st2 !== 200 || !raw || body2.nolyric || body2.uncollected) {
+        log(TAG, "网易云歌词为空:", st2);
+        cb(null, "");
+        return;
+      }
+      const lines = parseLyrics(raw);
+      if (lines.length) {
+        log(TAG, `网易云命中: ${best.name} (${lines.length} 行)`);
+        cb(lines, "网易");
+      } else {
+        cb(null, "");
+      }
+    });
+  });
+}
+
+// ---- Provider 3: lrclib.net fallback ----
+function fetchLRCLib(song, key, cb) {
   const title = encodeURIComponent(cleanTitle(song.title) || song.title);
   const artist = encodeURIComponent(cleanArtist(song.artist));
   const dur = Math.round(song.length || 0);
-  const urls = [];
-  if (artist && dur > 0) urls.push(`https://lrclib.net/api/get?track_name=${title}&artist_name=${artist}&duration=${dur}`);
-  if (artist) urls.push(`https://lrclib.net/api/get?track_name=${title}&artist_name=${artist}`);
-  urls.push(`https://lrclib.net/api/search?q=${encodeURIComponent((cleanTitle(song.title) + " " + cleanArtist(song.artist)).trim())}`);
+  const url = artist && dur > 0
+    ? `https://lrclib.net/api/get?track_name=${title}&artist_name=${artist}&duration=${dur}`
+    : `https://lrclib.net/api/search?q=${encodeURIComponent(((cleanTitle(song.title) || song.title) + " " + cleanArtist(song.artist)).trim())}`;
 
-  function tryNext(idx) {
-    if (idx >= urls.length) {
-      lyricsCache.set(key, []);
-      onReady([]);
-      return;
-    }
-    activeFetchStop = fetchJSON(urls[idx], (status, body) => {
-      activeFetchStop = null;
-      if (key !== currentSongKey) return;
-      if (status === 200 && body) {
-        const rec = Array.isArray(body) ? body.find(r => r && r.syncedLyrics) || body[0] : body;
-        if (rec && rec.syncedLyrics) {
-          const parsed = parseLyrics(rec.syncedLyrics);
-          if (parsed.length) {
-            lyricsCache.set(key, parsed);
-            if (lyricsCache.size > 30) lyricsCache.delete(lyricsCache.keys().next().value);
-            onReady(parsed);
-            return;
-          }
+  fetchJSON(url, { "User-Agent": "EdgeMusic/1.1.0 (jinsb tweak)" }, (st, body) => {
+    if (key !== currentSongKey) return;
+    if (st === 200 && body) {
+      const rec = Array.isArray(body) ? (body.find(r => r && r.syncedLyrics) || body[0]) : body;
+      if (rec && rec.syncedLyrics) {
+        const lines = parseLyrics(rec.syncedLyrics);
+        if (lines.length) {
+          log(TAG, `LRCLIB 命中 (${lines.length} 行)`);
+          cb(lines, "LRC");
+          return;
         }
       }
-      after(0.2, () => { if (key === currentSongKey) tryNext(idx + 1); });
-    });
-  }
-  tryNext(0);
+    }
+    cb(null, "");
+  });
 }
 
-// ---- Now playing reader (MRNowPlayingController with SBMediaController fallback) ----
+const lyricsCache = new Map(); // songKey -> { lines, source }
+
+function requestLyricsFor(song, onReady) {
+  cancelAllFetches();
+  if (!pref("enableLyrics") || !song || !song.title) { onReady([], ""); return; }
+  const key = [song.title, cleanArtist(song.artist), Math.round(song.length || 0)].join("\n");
+  if (lyricsCache.has(key)) {
+    const hit = lyricsCache.get(key);
+    onReady(hit.lines, hit.source);
+    return;
+  }
+
+  const preferNE = String(pref("lyricSource") || "QQ优先") === "网易云优先";
+  const chain = preferNE ? [fetchNetEase, fetchQQ, fetchLRCLib] : [fetchQQ, fetchNetEase, fetchLRCLib];
+
+  function step(idx) {
+    if (key !== currentSongKey) return;
+    if (idx >= chain.length) {
+      lyricsCache.set(key, { lines: [], source: "" });
+      onReady([], "");
+      return;
+    }
+    chain[idx](song, key, (lines, srcName) => {
+      if (key !== currentSongKey) return;
+      if (lines && lines.length) {
+        lyricsCache.set(key, { lines, source: srcName });
+        if (lyricsCache.size > 40) lyricsCache.delete(lyricsCache.keys().next().value);
+        onReady(lines, srcName);
+      } else {
+        step(idx + 1);
+      }
+    });
+  }
+  step(0);
+}
+
+// ---- Now playing reader + smooth monotonic progress tracker ----
 let mrSource = null;
 function ensureMRSource() {
   if (mrSource) return mrSource;
@@ -179,7 +333,29 @@ function ensureMRSource() {
   return mrSource;
 }
 
+function readNum(obj, keys) {
+  for (const k of keys) {
+    const v = Number(send(obj, "valueForKey:", k));
+    if (Number.isFinite(v) && v > 0) return v;
+  }
+  return 0;
+}
+
+function readDictNum(dict, keys) {
+  for (const k of keys) {
+    const raw = send(dict, "objectForKey:", k);
+    if (raw !== null && raw !== undefined) {
+      const v = Number(raw);
+      if (Number.isFinite(v) && v >= 0) return v;
+    }
+  }
+  return -1;
+}
+
 function readNowPlaying() {
+  const mc = shared("SBMediaController");
+  const mcPlaying = !!(mc && send(mc, "isPlaying"));
+
   // 1. Preferred iOS 27 path: MRNowPlayingController
   try {
     const src = ensureMRSource();
@@ -189,46 +365,66 @@ function readNowPlaying() {
     const data = item && send(item, "metadata");
     if (data) {
       const str = k => { const v = send(data, "valueForKey:", k); return typeof v === "string" ? v : ""; };
-      const num = k => { const v = Number(send(data, "valueForKey:", k)); return Number.isFinite(v) ? v : 0; };
       const title = str("title");
       if (title) {
+        const length = readNum(data, ["duration"]);
+        const elapsed = Number(send(data, "valueForKey:", "elapsedTime"));
+        const rawRate = send(data, "valueForKey:", "playbackRate");
+        const rate = rawRate !== null && rawRate !== undefined ? Math.max(0, Number(rawRate)) : (mcPlaying ? 1 : 0);
+        const sinceRaw = send(data, "valueForKey:", "elapsedTimeTimestamp");
+        let since = Number(sinceRaw);
+        if (!Number.isFinite(since) || since <= 0) since = 0;
+
         let artworkData = null;
         try {
           const art = send(item, "artwork");
           artworkData = art ? send(art, "imageData") : null;
         } catch (e) {}
+
         return {
           title,
-          artist: str("trackArtistName"),
+          artist: str("trackArtistName") || str("artistName"),
           album: str("albumName"),
-          length: num("duration"),
-          elapsed: num("elapsedTime"),
-          rate: Math.max(0, num("playbackRate")),
-          since: num("elapsedTimeTimestamp"),
+          length,
+          elapsed: Number.isFinite(elapsed) && elapsed >= 0 ? elapsed : -1,
+          rate,
+          since,
+          playing: rate > 0 || mcPlaying,
           artworkData,
+          srcTag: "MR",
         };
       }
     }
   } catch (e) {}
 
-  // 2. Fallback: SBMediaController._nowPlayingInfo
+  // 2. Fallback: SBMediaController._nowPlayingInfo (try multiple common keys)
   try {
-    const mc = shared("SBMediaController");
-    const info = mc && send(mc, "_nowPlayingInfo");
+    const info = mc && (send(mc, "_nowPlayingInfo") || send(mc, "currentNowPlayingInfo"));
     if (info) {
-      const get = k => send(info, "objectForKey:", k);
-      const title = String(get("kMRMediaRemoteNowPlayingInfoTitle") || "");
+      const getStr = ks => {
+        for (const k of ks) {
+          const v = send(info, "objectForKey:", k);
+          if (typeof v === "string" && v) return v;
+        }
+        return "";
+      };
+      const title = getStr(["kMRMediaRemoteNowPlayingInfoTitle", "title"]);
       if (title) {
-        const rate = get("kMRMediaRemoteNowPlayingInfoPlaybackRate");
+        const dur = readDictNum(info, ["kMRMediaRemoteNowPlayingInfoDuration", "duration"]);
+        const elap = readDictNum(info, ["kMRMediaRemoteNowPlayingInfoElapsedTime", "elapsedTime"]);
+        const r = readDictNum(info, ["kMRMediaRemoteNowPlayingInfoPlaybackRate", "playbackRate"]);
+        const rate = r >= 0 ? r : (mcPlaying ? 1 : 0);
         return {
           title,
-          artist: String(get("kMRMediaRemoteNowPlayingInfoArtist") || ""),
-          album: String(get("kMRMediaRemoteNowPlayingInfoAlbum") || ""),
-          length: Number(get("kMRMediaRemoteNowPlayingInfoDuration")) || 0,
-          elapsed: Number(get("kMRMediaRemoteNowPlayingInfoElapsedTime")) || 0,
-          rate: rate !== null && rate !== undefined ? Number(rate) : (send(mc, "isPlaying") ? 1 : 0),
-          since: clock(),
-          artworkData: get("kMRMediaRemoteNowPlayingInfoArtworkData"),
+          artist: getStr(["kMRMediaRemoteNowPlayingInfoArtist", "artist", "trackArtistName"]),
+          album: getStr(["kMRMediaRemoteNowPlayingInfoAlbum", "album"]),
+          length: dur > 0 ? dur : 0,
+          elapsed: elap >= 0 ? elap : -1,
+          rate,
+          since: 0,
+          playing: rate > 0 || mcPlaying,
+          artworkData: send(info, "objectForKey:", "kMRMediaRemoteNowPlayingInfoArtworkData"),
+          srcTag: "SB",
         };
       }
     }
@@ -237,18 +433,39 @@ function readNowPlaying() {
   return null;
 }
 
-function currentElapsed(song) {
-  if (!song) return 0;
-  const e = song.elapsed + (song.since > 0 ? Math.max(0, clock() - song.since) * song.rate : 0);
-  return Math.max(0, song.length > 0 ? Math.min(song.length, e) : e);
+// Local monotonic progress fallback (works even if elapsedTimeTimestamp is 0!)
+let localElapsed = 0;
+let lastSyncElapsed = -1;
+let lastTickMs = Date.now();
+
+function computeProgress(song) {
+  const nowMs = Date.now();
+  const dt = Math.min(2, Math.max(0, (nowMs - lastTickMs) / 1000));
+  lastTickMs = nowMs;
+
+  if (song.elapsed >= 0 && song.since > 0) {
+    const est = song.elapsed + Math.max(0, clock() - song.since) * (song.rate || (song.playing ? 1 : 0));
+    localElapsed = est;
+    lastSyncElapsed = song.elapsed;
+  } else if (song.elapsed >= 0 && Math.abs(song.elapsed - lastSyncElapsed) > 0.8) {
+    // Player updated elapsed time explicitly (e.g. user seeked or started new track)
+    localElapsed = song.elapsed;
+    lastSyncElapsed = song.elapsed;
+  } else if (song.playing) {
+    // Smooth local tick
+    localElapsed += dt * (song.rate > 0 ? song.rate : 1);
+  }
+
+  if (song.length > 0) return clamp(localElapsed, 0, song.length);
+  return Math.max(0, localElapsed);
 }
 
 // ---- UI state ----
 let on = true, locked = false, landscape = false, isOpen = false, nubbed = false;
 let W = 0, H = 0, handleY = 0, idleId = 0, dragStartY = 0;
-let panelW = 286, panelH = 268;
+let panelW = 286, panelH = 274;
 let ui = null, state = null, pollStop = null;
-let currentSongKey = "", currentSong = null, currentLyrics = [];
+let currentSongKey = "", currentLyrics = [], currentLyricSource = "";
 
 function tick() {
   if (pref("haptics") && ui && ui.haptic) {
@@ -277,23 +494,31 @@ function updateUI() {
   const song = readNowPlaying();
   if (!song) {
     ui.titleLbl.setText_("当前无播放内容");
-    ui.artistLbl.setText_("打开音乐 / 网易云 / Spotify 即可同步");
+    ui.artistLbl.setText_("打开 QQ音乐 / 网易云 / Apple Music 即可同步");
     ui.lyricCur.setText_("♪  等待播放中");
     ui.lyricNext.setText_("");
+    ui.srcBadge.setText_("");
     ui.timeLeft.setText_("0:00");
     ui.timeRight.setText_("0:00");
-    ui.progFill.setFrame_([0, 0, 0, 3]);
+    ui.progFill.setFrame_([0, 0, 0, 3.5]);
     ui.playImg.setImage_(cls("UIImage").call("systemImageNamed:", "play.fill"));
     return;
   }
 
-  currentSong = song;
   const key = [song.title, cleanArtist(song.artist), Math.round(song.length || 0)].join("\n");
   if (key !== currentSongKey) {
     currentSongKey = key;
     currentLyrics = [];
+    currentLyricSource = "";
+    localElapsed = song.elapsed >= 0 ? song.elapsed : 0;
+    lastSyncElapsed = song.elapsed >= 0 ? song.elapsed : -1;
+    lastTickMs = Date.now();
+
     ui.titleLbl.setText_(song.title);
     ui.artistLbl.setText_(cleanArtist(song.artist) || song.album || "未知歌手");
+    ui.srcBadge.setText_("");
+
+    log(TAG, `切歌[${song.srcTag}]: ${song.title} - ${song.artist} | dur=${song.length} elap=${song.elapsed} rate=${song.rate}`);
 
     // Artwork
     let img = null;
@@ -302,7 +527,7 @@ function updateUI() {
     }
     if (img) {
       ui.coverImg.setImage_(img);
-      ui.coverImg.setContentMode_(2); // scaleAspectFill
+      ui.coverImg.setContentMode_(2);
     } else {
       ui.coverImg.setImage_(cls("UIImage").call("systemImageNamed:", "music.note"));
       ui.coverImg.setContentMode_(1);
@@ -311,11 +536,13 @@ function updateUI() {
     if (pref("enableLyrics")) {
       ui.lyricCur.setText_("正在匹配歌词…");
       ui.lyricNext.setText_("");
-      requestLyricsFor(song, lines => {
+      requestLyricsFor(song, (lines, srcName) => {
         if (key !== currentSongKey) return;
         currentLyrics = lines;
+        currentLyricSource = srcName;
+        if (ui) ui.srcBadge.setText_(srcName);
         if (!lines.length && isOpen && ui) {
-          ui.lyricCur.setText_("暂无同步歌词");
+          ui.lyricCur.setText_("暂未匹配到同步歌词");
           ui.lyricNext.setText_("");
         }
       });
@@ -325,31 +552,30 @@ function updateUI() {
     }
   }
 
-  // Progress & play state
-  const elapsed = currentElapsed(song);
+  // Smooth progress & duration
+  const elapsed = computeProgress(song);
   const ratio = song.length > 0 ? clamp(elapsed / song.length, 0, 1) : 0;
   ui.timeLeft.setText_(fmtTime(elapsed));
-  ui.timeRight.setText_(fmtTime(song.length));
-  ui.progFill.setFrame_([0, 0, Math.round(ui.progTrackW * ratio), 3]);
+  ui.timeRight.setText_(song.length > 0 ? fmtTime(song.length) : "--:--");
+  ui.progFill.setFrame_([0, 0, Math.round(ui.progTrackW * ratio), 3.5]);
 
-  const mc = shared("SBMediaController");
-  const playing = song.rate > 0 || !!(mc && send(mc, "isPlaying"));
-  ui.playImg.setImage_(cls("UIImage").call("systemImageNamed:", playing ? "pause.fill" : "play.fill"));
+  ui.playImg.setImage_(cls("UIImage").call("systemImageNamed:", song.playing ? "pause.fill" : "play.fill"));
 
   // Synced lyrics line
   if (currentLyrics.length) {
-    const idx = lineAt(currentLyrics, elapsed + 0.15);
+    const idx = lineAt(currentLyrics, elapsed + 0.18);
     const curText = idx >= 0 ? (currentLyrics[idx].text || "· · ·") : "· · ·";
     const nextText = (idx + 1 < currentLyrics.length) ? currentLyrics[idx + 1].text : "";
     ui.lyricCur.setText_(curText);
     ui.lyricNext.setText_(nextText);
+    ui.srcBadge.setText_(currentLyricSource);
   }
 }
 
 function layoutCard() {
   panelW = clamp(Number(pref("panelWidth")) || 286, 240, Math.min(340, W - 28));
   const radius = clamp(Number(pref("cornerRadius")) || 24, 16, 32);
-  panelH = 264;
+  panelH = 272;
   ui.card.layer().setCornerRadius_(radius);
 
   const px = isRight() ? (W - panelW - 14) : 14;
@@ -357,7 +583,6 @@ function layoutCard() {
   ui.card.setFrame_([px, py, panelW, panelH]);
 
   const pad = 16;
-  // Cover + Song title/artist
   ui.coverWrap.setFrame_([pad, pad, 62, 62]);
   ui.coverImg.setFrame_([0, 0, 62, 62]);
   const textX = pad + 62 + 12;
@@ -365,19 +590,18 @@ function layoutCard() {
   ui.titleLbl.setFrame_([textX, pad + 10, textW, 22]);
   ui.artistLbl.setFrame_([textX, pad + 34, textW, 18]);
 
-  // Lyrics box
-  ui.lyricBox.setFrame_([pad, pad + 76, panelW - pad * 2, 58]);
-  ui.lyricCur.setFrame_([10, 8, panelW - pad * 2 - 20, 22]);
-  ui.lyricNext.setFrame_([10, 32, panelW - pad * 2 - 20, 18]);
+  const boxW = panelW - pad * 2;
+  ui.lyricBox.setFrame_([pad, pad + 76, boxW, 64]);
+  ui.lyricCur.setFrame_([10, 9, boxW - 20, 22]);
+  ui.lyricNext.setFrame_([10, 33, boxW - 20, 18]);
+  ui.srcBadge.setFrame_([boxW - 44, 46, 36, 14]);
 
-  // Progress bar
-  ui.progTrackW = panelW - pad * 2;
-  ui.progBg.setFrame_([pad, pad + 150, ui.progTrackW, 3]);
-  ui.timeLeft.setFrame_([pad, pad + 158, 60, 14]);
-  ui.timeRight.setFrame_([panelW - pad - 60, pad + 158, 60, 14]);
+  ui.progTrackW = boxW;
+  ui.progBg.setFrame_([pad, pad + 154, ui.progTrackW, 3.5]);
+  ui.timeLeft.setFrame_([pad, pad + 163, 60, 14]);
+  ui.timeRight.setFrame_([panelW - pad - 60, pad + 163, 60, 14]);
 
-  // Transport controls (Prev / Play-Pause / Next)
-  const cy = pad + 186;
+  const cy = pad + 192;
   const midX = panelW / 2;
   ui.prevBtn.setFrame_([midX - 88, cy + 4, 48, 48]);
   ui.prevImg.setFrame_([12, 12, 24, 24]);
@@ -417,6 +641,7 @@ function showPanel() {
   isOpen = true;
   idleId++;
   nubbed = false;
+  lastTickMs = Date.now();
   tick();
   layoutCard();
   placeHandle(handleY);
@@ -486,7 +711,6 @@ function build() {
   ui.content = ui.card.contentView();
   window.addSubview_(ui.card);
 
-  // Album cover
   ui.coverWrap = make("UIView").initWithFrame_([16, 16, 62, 62]);
   ui.coverWrap.setBackgroundColor_(color("tertiarySystemFillColor"));
   ui.coverWrap.layer().setCornerRadius_(12);
@@ -503,32 +727,31 @@ function build() {
   ui.content.addSubview_(ui.titleLbl);
   ui.content.addSubview_(ui.artistLbl);
 
-  // Synced lyrics box
-  ui.lyricBox = make("UIView").initWithFrame_([16, 92, 254, 58]);
+  ui.lyricBox = make("UIView").initWithFrame_([16, 92, 254, 64]);
   ui.lyricBox.setBackgroundColor_(color("tertiarySystemFillColor"));
   ui.lyricBox.layer().setCornerRadius_(14);
-  ui.lyricCur = makeLabel("♪  等待播放中", 13.5, 0.5, color("labelColor"), [10, 8, 234, 22], 1);
-  ui.lyricNext = makeLabel("", 11.5, 0.2, color("secondaryLabelColor"), [10, 32, 234, 18], 1);
+  ui.lyricCur = makeLabel("♪  等待播放中", 13.5, 0.5, color("labelColor"), [10, 9, 234, 22], 1);
+  ui.lyricNext = makeLabel("", 11.5, 0.2, color("secondaryLabelColor"), [10, 33, 234, 18], 1);
+  ui.srcBadge = makeLabel("", 9, 0.4, color("tertiaryLabelColor"), [210, 46, 36, 14], 2);
   ui.lyricBox.addSubview_(ui.lyricCur);
   ui.lyricBox.addSubview_(ui.lyricNext);
+  ui.lyricBox.addSubview_(ui.srcBadge);
   ui.content.addSubview_(ui.lyricBox);
 
-  // Progress bar
-  ui.progBg = make("UIView").initWithFrame_([16, 166, 254, 3]);
+  ui.progBg = make("UIView").initWithFrame_([16, 170, 254, 3.5]);
   ui.progBg.setBackgroundColor_(color("tertiarySystemFillColor"));
-  ui.progBg.layer().setCornerRadius_(1.5);
-  ui.progFill = make("UIView").initWithFrame_([0, 0, 0, 3]);
+  ui.progBg.layer().setCornerRadius_(1.75);
+  ui.progFill = make("UIView").initWithFrame_([0, 0, 0, 3.5]);
   ui.progFill.setBackgroundColor_(color("labelColor"));
-  ui.progFill.layer().setCornerRadius_(1.5);
+  ui.progFill.layer().setCornerRadius_(1.75);
   ui.progBg.addSubview_(ui.progFill);
   ui.content.addSubview_(ui.progBg);
 
-  ui.timeLeft = makeLabel("0:00", 10, 0.2, color("secondaryLabelColor"), [16, 174, 60, 14], 0);
-  ui.timeRight = makeLabel("0:00", 10, 0.2, color("secondaryLabelColor"), [210, 174, 60, 14], 2);
+  ui.timeLeft = makeLabel("0:00", 10.5, 0.3, color("secondaryLabelColor"), [16, 179, 60, 14], 0);
+  ui.timeRight = makeLabel("0:00", 10.5, 0.3, color("secondaryLabelColor"), [210, 179, 60, 14], 2);
   ui.content.addSubview_(ui.timeLeft);
   ui.content.addSubview_(ui.timeRight);
 
-  // Buttons
   function makeCircleBtn(name, iconName, bgName, fgName) {
     const btn = make("UIView").initWithFrame_([0, 0, 48, 48]);
     btn.setBackgroundColor_(color(bgName));
@@ -548,7 +771,6 @@ function build() {
   const next = makeCircleBtn("next", "forward.fill", "tertiarySystemFillColor", "labelColor");
   ui.nextBtn = next.btn; ui.nextImg = next.img;
 
-  // Handle
   ui.handle = make("UIView").initWithFrame_([0, 0, HANDLE_W, HANDLE_H]);
   const layer = ui.handle.layer();
   layer.setShadowOpacity_(0.35);
@@ -583,7 +805,7 @@ function build() {
   updateVisibility();
   startIdle();
   after(0.8, () => { try { ensureMRSource(); } catch (e) {} });
-  log(TAG, `v${VERSION} 已就绪 · 侧边:`, isRight() ? "右" : "左");
+  log(TAG, `v${VERSION} 已就绪 · 侧边:`, isRight() ? "右" : "左", "首选歌词:", pref("lyricSource") || "QQ优先");
 }
 
 hook(TARGET, ACTION, (self, orig, g) => {
@@ -659,10 +881,10 @@ onPrefs(() => {
   if (!ui) return;
   placeHandle(handleY);
   applyAlpha();
-  if (isOpen) { layoutCard(); currentSongKey = ""; updateUI(); }
+  if (isOpen) { layoutCard(); currentSongKey = ""; lyricsCache.clear(); updateUI(); }
   if (!pref("shrink") && nubbed) setNubbed(false);
   else startIdle();
-  log(TAG, "设置已更新");
+  log(TAG, "设置已更新 · 首选歌词:", pref("lyricSource") || "QQ优先");
 });
 
 after(0.3, build);
