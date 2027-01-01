@@ -7,7 +7,13 @@
 // Zero ObjC blocks (uses SBFloatingDockController target/action + UIView beginAnimations).
 
 const TAG = "[EdgeQuickPanel]";
-const VERSION = "1.3.0";
+const VERSION = "1.4.0";
+
+const TAB_KEYS = ["all", "toggles", "actions", "apps"];
+const TOGGLE_IDS = new Set(["wifi", "bt", "dark", "lowpower", "flash", "rotate", "dnd", "silent", "airplane", "awake"]);
+const ACTION_IDS = new Set(["killbg", "shot", "cc", "nc", "switcher", "lock", "spotlight", "siri", "power", "volup", "voldown", "briup", "bridown", "play", "next", "prev"]);
+const APP_IDS = new Set(["q1", "q2", "q3", "q4", "q5"]);
+let currentTab = "all";
 
 function isEn() {
   const opt = String(pref("lang") || "Auto").trim();
@@ -32,8 +38,121 @@ const I18N_EN = {
   volup: "Vol +", voldown: "Vol -", briup: "Bri +", bridown: "Bri -",
   play: "Play/Pause", next: "Next", prev: "Prev",
   panelTitle: "Quick Panel", recentTitle: "Recent Apps",
+  tab_all: "All", tab_toggles: "Toggles", tab_actions: "Actions", tab_apps: "Apps",
   q1: "Settings", q2: "Camera", q3: "Shortcuts", q4: "Shortcut 4", q5: "App 5",
 };
+
+const TAB_LABELS_ZH = { all: "全部", toggles: "开关", actions: "动作", apps: "应用" };
+
+function tabLabel(k) {
+  return isEn() ? (I18N_EN["tab_" + k] || k) : (TAB_LABELS_ZH[k] || k);
+}
+
+function handleHeightVal() {
+  return clamp(Number(pref("handleHeight")) || 38, 28, 90);
+}
+
+function themeColors() {
+  const th = String(pref("panelTheme") || "Glass");
+  if (th === "Dark") {
+    return {
+      dark: true,
+      cardBg: color("blackColor").call("colorWithAlphaComponent:", 0.94),
+      tileBg: color("whiteColor").call("colorWithAlphaComponent:", 0.12),
+      fg: color("whiteColor"),
+      sub: color("whiteColor").call("colorWithAlphaComponent:", 0.65),
+      sep: color("whiteColor").call("colorWithAlphaComponent:", 0.14),
+      track: color("whiteColor").call("colorWithAlphaComponent:", 0.18),
+      showBlur: false,
+    };
+  }
+  if (th === "Light") {
+    return {
+      dark: false,
+      cardBg: color("whiteColor").call("colorWithAlphaComponent:", 0.96),
+      tileBg: color("blackColor").call("colorWithAlphaComponent:", 0.06),
+      fg: color("blackColor"),
+      sub: color("blackColor").call("colorWithAlphaComponent:", 0.55),
+      sep: color("blackColor").call("colorWithAlphaComponent:", 0.12),
+      track: color("blackColor").call("colorWithAlphaComponent:", 0.1),
+      showBlur: false,
+    };
+  }
+  return {
+    dark: null,
+    cardBg: color("clearColor"),
+    tileBg: color("tertiarySystemFillColor"),
+    fg: color("labelColor"),
+    sub: color("secondaryLabelColor"),
+    sep: color("separatorColor"),
+    track: color("tertiarySystemFillColor"),
+    showBlur: true,
+  };
+}
+
+function readBattery() {
+  try {
+    const dev = cls("UIDevice").currentDevice();
+    send(dev, "setBatteryMonitoringEnabled:", true);
+    const lvl = Number(send(dev, "batteryLevel"));
+    const st = Number(send(dev, "batteryState")); // 2 charging, 3 full
+    const pct = lvl >= 0 ? Math.round(lvl * 100) : -1;
+    return { pct, charging: st === 2 || st === 3 };
+  } catch (e) {
+    return { pct: -1, charging: false };
+  }
+}
+
+function getCurrentBrightness() {
+  try { return clamp(Number(cls("UIScreen").mainScreen().brightness()), 0, 1); } catch (e) { return 0.5; }
+}
+function setBrightnessLevel(v) {
+  const c = cls("BrightnessSystemClient");
+  if (!c) return;
+  const level = clamp(v, 0, 1);
+  send(kept.brightness = kept.brightness || c.new(), "setProperty:forKey:", level, "DisplayBrightness");
+}
+function getCurrentVolume() {
+  try {
+    const vc = send(sb(), "volumeControl");
+    if (vc && has(vc, "_effectiveVolume")) return clamp(Number(send(vc, "_effectiveVolume")), 0, 1);
+    const av = shared("AVSystemController", "sharedAVSystemController");
+    if (av && has(av, "volumeCategoryForAudioCategory:")) return 0.5;
+  } catch (e) {}
+  return 0.5;
+}
+function setVolumeLevel(v) {
+  const level = clamp(v, 0, 1);
+  try {
+    const vc = send(sb(), "volumeControl");
+    if (vc && has(vc, "_setMediaVolume:")) { send(vc, "_setMediaVolume:", level); return; }
+    if (vc && has(vc, "setActiveCategoryVolume:")) { send(vc, "setActiveCategoryVolume:", level); return; }
+    const av = shared("AVSystemController", "sharedAVSystemController");
+    if (av && has(av, "setVolumeTo:forCategory:")) { send(av, "setVolumeTo:forCategory:", level, "Audio/Video"); }
+  } catch (e) {}
+}
+
+function applyHandleTheme() {
+  if (!ui) return;
+  const mode = String(pref("handleColor") || "Glass");
+  if (mode === "Accent") {
+    ui.blur.setHidden_(true);
+    ui.handle.setBackgroundColor_(accentUIColor().call("colorWithAlphaComponent:", 0.92));
+    ui.icon.setTintColor_(color("whiteColor"));
+  } else if (mode === "White") {
+    ui.blur.setHidden_(true);
+    ui.handle.setBackgroundColor_(color("whiteColor").call("colorWithAlphaComponent:", 0.9));
+    ui.icon.setTintColor_(color("blackColor"));
+  } else if (mode === "Gray") {
+    ui.blur.setHidden_(true);
+    ui.handle.setBackgroundColor_(color("systemGrayColor").call("colorWithAlphaComponent:", 0.85));
+    ui.icon.setTintColor_(color("whiteColor"));
+  } else {
+    ui.blur.setHidden_(false);
+    ui.handle.setBackgroundColor_(color("clearColor"));
+    ui.icon.setTintColor_(color("labelColor"));
+  }
+}
 
 const DEFAULT_ZH_TO_EN = {
   "效率面板": "Quick Panel",
@@ -522,58 +641,118 @@ function addGesture(kind, name, view) {
 
 function refreshActiveColors() {
   const accent = accentUIColor();
-  const normalBg = color("tertiarySystemFillColor");
-  const normalFg = color("labelColor");
+  const th = themeColors();
   const white = color("whiteColor");
 
   for (const b of buttons) {
     if (b.isRecent) continue;
     const active = b.item.active ? !!b.item.active() : false;
-    b.view.setBackgroundColor_(active ? accent : normalBg);
-    if (b.img && !b.item.appImage) b.img.setTintColor_(active ? white : normalFg);
-    if (b.lbl) b.lbl.setTextColor_(active ? white : normalFg);
+    b.view.setBackgroundColor_(active ? accent : th.tileBg);
+    if (b.img && !b.item.appImage) b.img.setTintColor_(active ? white : th.fg);
+    if (b.lbl) b.lbl.setTextColor_(active ? white : th.fg);
+  }
+}
+
+function updateSliderVisual(kind, ratio) {
+  const r = clamp(ratio, 0, 1);
+  if (kind === "bri" && ui && ui.briFill && ui.briTrack) {
+    const f = ui.briTrack.bounds();
+    ui.briFill.setFrame_([0, 0, Math.max(f[3], f[2] * r), f[3]]);
+  } else if (kind === "vol" && ui && ui.volFill && ui.volTrack) {
+    const f = ui.volTrack.bounds();
+    ui.volFill.setFrame_([0, 0, Math.max(f[3], f[2] * r), f[3]]);
   }
 }
 
 function clearPanelChrome() {
   buttons.forEach(b => b.view.removeFromSuperview());
   buttons.length = 0;
+  if (ui.extraViews) { ui.extraViews.forEach(v => v.removeFromSuperview()); ui.extraViews.length = 0; }
+  else ui.extraViews = [];
   if (ui.titleLabel) { ui.titleLabel.removeFromSuperview(); ui.titleLabel = null; }
   if (ui.recentSep) { ui.recentSep.removeFromSuperview(); ui.recentSep = null; }
   if (ui.recentTitle) { ui.recentTitle.removeFromSuperview(); ui.recentTitle = null; }
+  ui.briTrack = null; ui.briFill = null; ui.volTrack = null; ui.volFill = null;
+}
+
+function filterByTab(items, useTabs) {
+  if (!useTabs || currentTab === "all") return items;
+  if (currentTab === "toggles") return items.filter(it => TOGGLE_IDS.has(it.id));
+  if (currentTab === "actions") return items.filter(it => ACTION_IDS.has(it.id));
+  if (currentTab === "apps") return items.filter(it => APP_IDS.has(it.id));
+  return items;
 }
 
 function buildPanelButtons() {
   clearPanelChrome();
 
+  const thTheme = themeColors();
+  ui.card.setBackgroundColor_(thTheme.cardBg);
+  try {
+    ui.card.setEffect_(thTheme.showBlur ? cls("UIBlurEffect").call("effectWithStyle:", 8) : null);
+  } catch (e) {}
+
   const cols = clamp(Number(pref("columns")) || 4, 3, 5);
   panelW = clamp(Number(pref("panelWidth")) || 290, 220, Math.min(350, W - 28));
-  const th = clamp(Number(pref("tileHeight")) || 58, 46, 72);
+  const iconOnly = pref("iconOnly") === true;
+  const rawTh = clamp(Number(pref("tileHeight")) || 58, 42, 72);
+  const th = iconOnly ? Math.min(rawTh, 46) : rawTh;
   const radius = clamp(Number(pref("cornerRadius")) || 24, 14, 34);
   const pad = 12, gap = 8;
   const rawTitle = String(pref("panelTitle") || "").trim();
   const titleText = rawTitle ? localizedCustomLabel(rawTitle) : "";
-  const topY = titleText ? 36 : pad;
+  const showBattery = pref("showBattery") !== false;
+  const useTabs = pref("useTabs") === true;
+  const showSliders = pref("showSliders") !== false;
 
-  const items = resolveItemList();
-  const rows = Math.ceil(items.length / cols);
-  let curY = topY + rows * th + (rows - 1) * gap;
-
-  const showRecents = pref("showRecents") !== false;
-  const recentLimit = clamp(Number(pref("recentCount")) || 4, 3, 6);
-  const recents = showRecents ? getRecentApps(recentLimit) : [];
-  const recentSectionH = recents.length ? 86 : 0;
-
-  panelH = curY + recentSectionH + pad;
-  ui.card.layer().setCornerRadius_(radius);
-
-  if (titleText) {
-    ui.titleLabel = makeLabel(titleText, 13, 0.5, color("secondaryLabelColor"), [0, 10, panelW, 18]);
-    ui.content.addSubview_(ui.titleLabel);
+  let curY = pad;
+  // ---- Top Header: Title + Live Battery ----
+  if (titleText || showBattery) {
+    if (titleText) {
+      ui.titleLabel = makeLabel(titleText, 13, 0.55, thTheme.sub, [pad, curY - 1, panelW - pad * 2 - (showBattery ? 76 : 0), 18]);
+      ui.titleLabel.setTextAlignment_(showBattery ? 0 : 1);
+      ui.content.addSubview_(ui.titleLabel);
+    }
+    if (showBattery) {
+      const bat = readBattery();
+      const batColor = bat.charging ? color("systemGreenColor") : (bat.pct >= 0 && bat.pct <= 20 ? color("systemRedColor") : thTheme.sub);
+      const batText = (bat.charging ? "⚡ " : "") + (bat.pct >= 0 ? bat.pct + "%" : "--%");
+      const bl = makeLabel(batText, 11.5, 0.6, batColor, [panelW - pad - 72, curY - 1, 72, 18]);
+      bl.setTextAlignment_(2);
+      ui.content.addSubview_(bl);
+      ui.extraViews.push(bl);
+    }
+    curY += 24;
   }
 
+  // ---- Optional Category Tabs ----
+  if (useTabs) {
+    const tabH = 26;
+    const tabW = (panelW - pad * 2 - gap * 0.5 * (TAB_KEYS.length - 1)) / TAB_KEYS.length;
+    const accent = accentUIColor();
+    for (let t = 0; t < TAB_KEYS.length; t++) {
+      const k = TAB_KEYS[t];
+      const active = currentTab === k;
+      const tv = make("UIView").initWithFrame_([pad + t * (tabW + gap * 0.5), curY, tabW, tabH]);
+      tv.layer().setCornerRadius_(13);
+      tv.setBackgroundColor_(active ? accent : thTheme.tileBg);
+      const tl = makeLabel(tabLabel(k), 10.5, active ? 0.65 : 0.35, active ? color("whiteColor") : thTheme.fg, [2, 0, tabW - 4, tabH]);
+      tv.addSubview_(tl);
+      addGesture("UITapGestureRecognizer", "tab." + k, tv);
+      ui.content.addSubview_(tv);
+      ui.extraViews.push(tv);
+    }
+    curY += tabH + 10;
+  }
+
+  // ---- Main Grid ----
+  const allItems = resolveItemList();
+  const items = filterByTab(allItems, useTabs);
+  const rows = items.length ? Math.ceil(items.length / cols) : 0;
+  const topY = curY;
+
   const tw = (panelW - pad * 2 - gap * (cols - 1)) / cols;
-  const iconSize = th >= 56 ? 20 : 17;
+  const iconSize = iconOnly ? 21 : (th >= 56 ? 20 : 17);
   const fontSize = cols >= 5 ? 9.5 : 10.5;
 
   for (let i = 0; i < items.length; i++) {
@@ -583,41 +762,86 @@ function buildPanelButtons() {
     const item = items[i];
 
     const tile = make("UIView").initWithFrame_(frame);
-    tile.setBackgroundColor_(color("tertiarySystemFillColor"));
+    tile.setBackgroundColor_(thTheme.tileBg);
     tile.layer().setCornerRadius_(Math.min(16, radius - 6));
     tile.setTag_(TAG_BASE + i);
 
     let img;
     if (item.appImage) {
-      const appSz = Math.min(28, th - 26);
+      const appSz = iconOnly ? Math.min(30, th - 12) : Math.min(28, th - 26);
       img = make("UIImageView").initWithImage_(item.appImage);
       img.setContentMode_(1);
       img.setClipsToBounds_(true);
       img.layer().setCornerRadius_(Math.round(appSz * 0.24));
-      img.setFrame_([(tw - appSz) / 2, Math.max(5, Math.round((th - 20 - appSz) / 2)), appSz, appSz]);
+      img.setFrame_([(tw - appSz) / 2, iconOnly ? (th - appSz) / 2 : Math.max(5, Math.round((th - 20 - appSz) / 2)), appSz, appSz]);
     } else {
       img = make("UIImageView").initWithImage_(cls("UIImage").call("systemImageNamed:", item.icon));
-      img.setTintColor_(color("labelColor"));
+      img.setTintColor_(thTheme.fg);
       img.setContentMode_(1);
-      img.setFrame_([(tw - iconSize) / 2, Math.round(th * 0.16), iconSize, iconSize]);
+      img.setFrame_([(tw - iconSize) / 2, iconOnly ? (th - iconSize) / 2 : Math.round(th * 0.16), iconSize, iconSize]);
     }
     tile.addSubview_(img);
 
-    const lbl = makeLabel(item.title, fontSize, 0.25, color("labelColor"), [2, th - 20, tw - 4, 15]);
-    tile.addSubview_(lbl);
+    let lbl = null;
+    if (!iconOnly) {
+      lbl = makeLabel(item.title, fontSize, 0.25, thTheme.fg, [2, th - 20, tw - 4, 15]);
+      tile.addSubview_(lbl);
+    }
 
     addGesture("UITapGestureRecognizer", "btn." + i, tile);
     ui.content.addSubview_(tile);
     buttons.push({ idx: i, view: tile, img, lbl, item, isRecent: false });
   }
+  if (rows > 0) curY = topY + rows * th + (rows - 1) * gap;
+
+  // ---- Optional Brightness & Volume Pill Sliders ----
+  if (showSliders) {
+    curY += 10;
+    const sH = 28;
+    const sW = (panelW - pad * 2 - gap) / 2;
+    const accent = accentUIColor();
+
+    const makeSliderBar = (kind, x, iconName, initRatio) => {
+      const tr = make("UIView").initWithFrame_([x, curY, sW, sH]);
+      tr.setBackgroundColor_(thTheme.track);
+      tr.layer().setCornerRadius_(sH / 2);
+      tr.setClipsToBounds_(true);
+
+      const fl = make("UIView").initWithFrame_([0, 0, Math.max(sH, sW * clamp(initRatio, 0, 1)), sH]);
+      fl.setBackgroundColor_(kind === "bri" ? color("systemYellowColor").call("colorWithAlphaComponent:", 0.85) : accent);
+      fl.layer().setCornerRadius_(sH / 2);
+      tr.addSubview_(fl);
+
+      const ic = make("UIImageView").initWithImage_(cls("UIImage").call("systemImageNamed:", iconName));
+      ic.setTintColor_(color("whiteColor"));
+      ic.setContentMode_(1);
+      ic.setFrame_([8, 6, 16, 16]);
+      tr.addSubview_(ic);
+
+      addGesture("UIPanGestureRecognizer", "slide." + kind, tr);
+      addGesture("UITapGestureRecognizer", "slidetap." + kind, tr);
+      ui.content.addSubview_(tr);
+      ui.extraViews.push(tr);
+      return { tr, fl };
+    };
+
+    const bri = makeSliderBar("bri", pad, "sun.max.fill", getCurrentBrightness());
+    ui.briTrack = bri.tr; ui.briFill = bri.fl;
+    const vol = makeSliderBar("vol", pad + sW + gap, "speaker.wave.2.fill", getCurrentVolume());
+    ui.volTrack = vol.tr; ui.volFill = vol.fl;
+    curY += sH;
+  }
 
   // ---- Bottom Recent Apps icon bar ----
+  const showRecents = pref("showRecents") !== false;
+  const recentLimit = clamp(Number(pref("recentCount")) || 4, 3, 6);
+  const recents = showRecents ? getRecentApps(recentLimit) : [];
   if (recents.length) {
     ui.recentSep = make("UIView").initWithFrame_([pad, curY + 10, panelW - pad * 2, 0.5]);
-    ui.recentSep.setBackgroundColor_(color("separatorColor"));
+    ui.recentSep.setBackgroundColor_(thTheme.sep);
     ui.content.addSubview_(ui.recentSep);
 
-    ui.recentTitle = makeLabel(isEn() ? I18N_EN.recentTitle : "最近使用", 10.5, 0.4, color("secondaryLabelColor"), [pad, curY + 15, panelW - pad * 2, 14]);
+    ui.recentTitle = makeLabel(isEn() ? I18N_EN.recentTitle : "最近使用", 10.5, 0.4, thTheme.sub, [pad, curY + 15, panelW - pad * 2, 14]);
     ui.recentTitle.setTextAlignment_(0);
     ui.content.addSubview_(ui.recentTitle);
 
@@ -642,30 +866,37 @@ function buildPanelButtons() {
         holder.addSubview_(iv);
       }
 
-      const nl = makeLabel(a.name, 9.5, 0.2, color("secondaryLabelColor"), [1, ico + 2, slotW - 2, 13]);
+      const nl = makeLabel(a.name, 9.5, 0.2, thTheme.sub, [1, ico + 2, slotW - 2, 13]);
       holder.addSubview_(nl);
 
       addGesture("UITapGestureRecognizer", "btn." + idx, holder);
       ui.content.addSubview_(holder);
       buttons.push({ idx, view: holder, isRecent: true, item: { bundleId: a.id, name: a.name } });
     }
+    curY += 86;
   }
+
+  panelH = curY + pad;
+  ui.card.layer().setCornerRadius_(radius);
 
   refreshActiveColors();
   placePanel();
 }
 
 function placeHandle(y) {
-  handleY = clamp(y, 70, H - 70 - HANDLE_H);
+  const hh = handleHeightVal();
+  handleY = clamp(y, 70, H - 70 - hh);
   const out = OFF_X + (nubbed ? NUB_X : 0);
-  ui.handle.setFrame_([isRight() ? W - HANDLE_W + out : -out, handleY, HANDLE_W, HANDLE_H]);
-  ui.icon.setFrame_([isRight() ? 8 : HANDLE_W - 28, 9, 20, 20]);
-  ui.blur.layer().setCornerRadius_(nubbed ? 7 : HANDLE_H / 2);
+  ui.handle.setFrame_([isRight() ? W - HANDLE_W + out : -out, handleY, HANDLE_W, hh]);
+  ui.blur.setFrame_([0, 0, HANDLE_W, hh]);
+  ui.icon.setFrame_([isRight() ? 8 : HANDLE_W - 28, Math.round((hh - 20) / 2), 20, 20]);
+  ui.handle.layer().setCornerRadius_(nubbed ? 7 : hh / 2);
+  ui.blur.layer().setCornerRadius_(nubbed ? 7 : hh / 2);
 }
 
 function placePanel() {
   const px = isRight() ? (W - panelW - 14) : 14;
-  const py = clamp(handleY - panelH / 2 + HANDLE_H / 2, 54, H - panelH - 44);
+  const py = clamp(handleY - panelH / 2 + handleHeightVal() / 2, 54, H - panelH - 44);
   ui.card.setFrame_([px, py, panelW, panelH]);
 }
 
@@ -794,6 +1025,7 @@ function build() {
   } catch (e) {}
 
   placeHandle(handleY);
+  applyHandleTheme();
   applyAlpha();
   updateVisibility();
   startIdle();
@@ -828,6 +1060,31 @@ hook(TARGET, ACTION, (self, orig, g) => {
     } else if (st === 3 || st === 4) {
       if (state) state.call("setDouble:forKey:", handleY, "handleY");
       startIdle();
+    }
+    return;
+  }
+  if (kind.startsWith("tab.")) {
+    const tKey = kind.slice(4);
+    if (TAB_KEYS.includes(tKey)) {
+      tick();
+      currentTab = tKey;
+      buildPanelButtons();
+    }
+    return;
+  }
+  if (kind.startsWith("slide.") || kind.startsWith("slidetap.")) {
+    const isTap = kind.startsWith("slidetap.");
+    const sk = kind.slice(isTap ? 9 : 6);
+    const tr = sk === "bri" ? ui.briTrack : ui.volTrack;
+    if (tr) {
+      try {
+        const pt = g.locationInView_(tr);
+        const w = tr.bounds()[2] || 1;
+        const ratio = clamp(pt[0] / w, 0, 1);
+        updateSliderVisual(sk, ratio);
+        if (sk === "bri") setBrightnessLevel(ratio);
+        else setVolumeLevel(ratio);
+      } catch (e) {}
     }
     return;
   }
@@ -879,6 +1136,7 @@ onSwitch(enabled => {
 onPrefs(() => {
   if (!ui) return;
   placeHandle(handleY);
+  applyHandleTheme();
   applyAlpha();
   if (isOpen) buildPanelButtons();
   if (!pref("shrink") && nubbed) setNubbed(false);
