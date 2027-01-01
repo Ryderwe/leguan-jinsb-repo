@@ -1,7 +1,18 @@
 {
  "name": "樂樂觀 实用源",
- "description": "自用 iOS 27 jinsb 实用插件源：通知降噪 & 锁屏隐私盾、侧边悬浮全能效率面板、侧边栏音乐播放器。",
+ "description": "自用 iOS 27 jinsb 实用插件源：通知降噪 & 锁屏隐私盾、侧边效率面板、侧边栏音乐播放器、灵动岛滚动歌词条、悬浮剪贴板历史、全局触控涟漪。",
  "packages": [
+  {
+   "id": "com.leguan.jinsb.clipbubble",
+   "name": "悬浮剪贴板历史 · ClipBubble",
+   "version": "1.0.0",
+   "author": "樂樂觀",
+   "description": "轻量侧边悬浮剪贴板抽屉！自动记录最近复制的 20 条文本（低开销 changeCount 轮询），点击任意条目即可一键重新复制回剪贴板，支持清空与持久化。",
+   "section": "08 效率与手势",
+   "only": "bar",
+   "file": "packages/com.leguan.jinsb.clipbubble-1.0.0.json",
+   "sha256": "5c3ad8efe544aba7f75b2756636ce0a53f2b830daba9cb5b6ffbd053f1661823"
+  },
   {
    "id": "com.leguan.jinsb.edgemusic",
    "name": "侧边栏音乐播放器 · EdgeMusic",
@@ -25,6 +36,17 @@
    "sha256": "2e5a2185839a02a1d62bb06cb76743ccacbc075d3e33963015c0aa1381ea4c1c"
   },
   {
+   "id": "com.leguan.jinsb.islandlyrics",
+   "name": "灵动岛滚动歌词条 · IslandLyrics",
+   "version": "1.0.0",
+   "author": "樂樂觀",
+   "description": "顶部黑色药丸灵动岛歌词条！复用 QQ 音乐 / 网易云 / 酷狗三平台歌词源，平时静静显示当前同步歌词，点击药丸展开上一首 / 播放暂停 / 下一首控制条。",
+   "section": "08 效率与手势",
+   "only": "bar",
+   "file": "packages/com.leguan.jinsb.islandlyrics-1.0.0.json",
+   "sha256": "82e3671c46f86de2efed8ae73d90e8f7a7155dccefee28544ea8540e1f9cde97"
+  },
+  {
    "id": "com.leguan.jinsb.notifshield",
    "name": "通知降噪与锁屏隐私盾 · NotifShield",
    "version": "1.0.0",
@@ -33,6 +55,17 @@
    "section": "02 锁屏与通知",
    "file": "packages/com.leguan.jinsb.notifshield-1.0.0.json",
    "sha256": "52c0f61c3f52b889dbd061d9b0f8cbf2abbb9171cfa06990f490aee0b218279d"
+  },
+  {
+   "id": "com.leguan.jinsb.touchripple",
+   "name": "全局触控涟漪 · TouchRipple",
+   "version": "1.0.0",
+   "author": "樂樂觀",
+   "description": "轻量酷炫的全局点击涟漪光环特效！使用被动点击监听 + 复用光环池（不拦截任何滑动与点击、零滚动开销），支持 5 种配色、尺寸、时长与透明度自定义。",
+   "section": "08 效率与手势",
+   "only": "bar",
+   "file": "packages/com.leguan.jinsb.touchripple-1.0.0.json",
+   "sha256": "19beec84dd59e7b665dabfb6d168e3c0ed34b77ecdb8feca868a4491a45b8aaa"
   }
  ],
  "icon": "https://raw.githubusercontent.com/Ryderwe/leguan-jinsb-repo/main/public/icon.png"

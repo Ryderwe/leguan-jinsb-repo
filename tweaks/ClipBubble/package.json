@@ -1,0 +1,18 @@
+{
+  "id": "com.leguan.jinsb.clipbubble",
+  "name": "悬浮剪贴板历史 · ClipBubble",
+  "version": "1.0.0",
+  "author": "樂樂觀",
+  "section": "08 效率与手势",
+  "only": "bar",
+  "description": "轻量侧边悬浮剪贴板抽屉！自动记录最近复制的 20 条文本（低开销 changeCount 轮询），点击任意条目即可一键重新复制回剪贴板，支持清空与持久化。",
+  "prefs": [
+    { "key": "side", "title": "把手停靠侧", "kind": "choice", "options": ["Right", "Left"], "default": "Right" },
+    { "key": "maxItems", "title": "最多保存条数", "kind": "slider", "min": 5, "max": 20, "step": 1, "default": 15 },
+    { "key": "persist", "title": "重启 SpringBoard 后保留记录", "kind": "switch", "default": true },
+    { "key": "showHandle", "title": "显示侧边把手", "kind": "switch", "default": true },
+    { "key": "haptics", "title": "触觉震动反馈", "kind": "switch", "default": true },
+    { "key": "opacity", "title": "把手透明度", "kind": "slider", "min": 0.25, "max": 1.0, "step": 0.05, "default": 0.85 },
+    { "kind": "note", "title": "隐私说明：所有剪贴板内容仅保存在本地设备内存/UserDefaults，绝不联网。iOS 可能会在首次读取时提示「允许粘贴」。更新后请划掉 jinsb 重开再点 Inject。" }
+  ]
+}
