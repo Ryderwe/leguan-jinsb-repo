@@ -1,6 +1,6 @@
 {
  "name": "樂樂觀 实用源",
- "description": "自用 iOS 27 jinsb 实用插件源：通知降噪 & 锁屏隐私盾、侧边悬浮全能效率面板。",
+ "description": "自用 iOS 27 jinsb 实用插件源：通知降噪 & 锁屏隐私盾、侧边悬浮全能效率面板、侧边栏音乐播放器。",
  "packages": [
   {
    "id": "com.leguan.jinsb.edgemusic",
@@ -34,5 +34,6 @@
    "file": "packages/com.leguan.jinsb.notifshield-1.0.0.json",
    "sha256": "52c0f61c3f52b889dbd061d9b0f8cbf2abbb9171cfa06990f490aee0b218279d"
   }
- ]
+ ],
+ "icon": "https://raw.githubusercontent.com/Ryderwe/leguan-jinsb-repo/main/public/icon.png"
 }

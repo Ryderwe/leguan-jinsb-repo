@@ -36,6 +36,12 @@ os.makedirs(os.path.join(OUT, "packages"), exist_ok=True)
 os.makedirs(os.path.join(OUT, "icons"), exist_ok=True)
 
 repo = {"name": src["name"], "description": src.get("description", ""), "packages": []}
+icon_name = src.get("icon")
+if icon_name:
+    src_icon_path = os.path.join(ROOT, icon_name)
+    if os.path.isfile(src_icon_path):
+        shutil.copyfile(src_icon_path, os.path.join(OUT, icon_name))
+        repo["icon"] = src.get("icon_url") or icon_name
 for p, js, icon in packages:
     body = {k: p[k] for k in INDEX if k in p}
     body["prefs"] = p.get("prefs", [])
