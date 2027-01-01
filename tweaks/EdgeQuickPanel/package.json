@@ -1,11 +1,11 @@
 {
   "id": "com.leguan.jinsb.edgequickpanel",
   "name": "侧边全能效率面板 · EdgeQuickPanel",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "author": "樂樂觀",
   "section": "08 效率与手势",
   "only": "bar",
-  "description": "v1.1.0 大升级：支持 DIY 布局（列数/宽度/圆角/配色/自由排序）、实时高亮状态，新增 Wi-Fi/蓝牙/静音/常亮/音量/亮度/媒体/Siri/聚焦等 20+ 功能，支持填 shortcut:快捷指令名 直接运行指定快捷指令。",
+  "description": "v1.2.0：新增按名字打开 App（如填「微信」或 app:QQ）自动显示真实 App 图标，以及底部「最近使用的 App」真实图标栏；完整保留 DIY 布局、实时高亮、26+ 功能与 shortcut:快捷指令名。",
   "prefs": [
     { "kind": "note", "title": "── 把手与外观 ──" },
     { "key": "side", "title": "把手停靠侧", "kind": "choice", "options": ["Right", "Left"], "default": "Right" },
@@ -13,6 +13,10 @@
     { "key": "shrink", "title": "闲置 5 秒后自动缩进边缘", "kind": "switch", "default": true },
     { "key": "haptics", "title": "触觉震动反馈", "kind": "switch", "default": true },
     { "key": "opacity", "title": "把手透明度", "kind": "slider", "min": 0.2, "max": 1.0, "step": 0.05, "default": 0.85 },
+
+    { "kind": "note", "title": "── 最近使用的 App 图标栏 ──" },
+    { "key": "showRecents", "title": "在底部显示「最近使用的 App」", "kind": "switch", "default": true },
+    { "key": "recentCount", "title": "最近 App 显示数量", "kind": "slider", "min": 3, "max": 6, "step": 1, "default": 4 },
 
     { "kind": "note", "title": "── DIY 布局配置 ──" },
     { "key": "panelTitle", "title": "面板标题（留空则隐藏）", "kind": "text", "default": "效率面板" },
@@ -24,17 +28,17 @@
     { "key": "customOrder", "title": "DIY 按钮顺序（逗号分隔 ID，留空用默认）", "kind": "text", "default": "" },
     { "kind": "note", "title": "可用 ID：开关 dark/lowpower/flash/rotate/dnd/airplane/wifi/bt/silent/awake · 动作 killbg/shot/cc/nc/switcher/lock/spotlight/siri/power/volup/voldown/briup/bridown/play/next/prev · 自定义 q1/q2/q3/q4/q5" },
 
-    { "kind": "note", "title": "── 5 个自定义入口 / 快捷指令 ──" },
-    { "key": "q1Label", "title": "入口 q1 名称", "kind": "text", "default": "设置" },
+    { "kind": "note", "title": "── 5 个自定义入口 / 按名开 App / 快捷指令 ──" },
+    { "key": "q1Label", "title": "入口 q1 名称（留空自动用 App 名）", "kind": "text", "default": "设置" },
     { "key": "q1Target", "title": "入口 q1 目标", "kind": "text", "default": "com.apple.Preferences" },
-    { "key": "q2Label", "title": "入口 q2 名称", "kind": "text", "default": "相机" },
+    { "key": "q2Label", "title": "入口 q2 名称（留空自动用 App 名）", "kind": "text", "default": "相机" },
     { "key": "q2Target", "title": "入口 q2 目标", "kind": "text", "default": "com.apple.camera" },
-    { "key": "q3Label", "title": "入口 q3 名称", "kind": "text", "default": "快捷指令" },
+    { "key": "q3Label", "title": "入口 q3 名称（留空自动用 App 名）", "kind": "text", "default": "快捷指令" },
     { "key": "q3Target", "title": "入口 q3 目标", "kind": "text", "default": "shortcuts://" },
     { "key": "q4Label", "title": "入口 q4 名称", "kind": "text", "default": "跑指令示例" },
     { "key": "q4Target", "title": "入口 q4 目标（填 shortcut:名称）", "kind": "text", "default": "shortcut:新建备忘录" },
-    { "key": "q5Label", "title": "入口 q5 名称", "kind": "text", "default": "" },
-    { "key": "q5Target", "title": "入口 q5 目标", "kind": "text", "default": "" },
-    { "kind": "note", "title": "目标填法：① shortcut:你的快捷指令名（自动 URL 编码运行该条指令）② com.xxx.xxx（直接打开 App）③ https:// 或 app://（跳转链接）。更新插件后需在多任务划掉 jinsb 重开再点 Inject 生效。" }
+    { "key": "q5Label", "title": "入口 q5 名称（留空自动用 App 名）", "kind": "text", "default": "" },
+    { "key": "q5Target", "title": "入口 q5 目标（填微信/app:QQ/Bundle ID）", "kind": "text", "default": "" },
+    { "kind": "note", "title": "目标填法：① 微信 或 app:QQ（自动匹配已装 App 并显示真实图标）② com.xxx.xxx（按 Bundle ID 打开并显示真实图标）③ shortcut:指令名（一键运行快捷指令）④ https:// 或 app://（跳转链接）。更新插件后划掉 jinsb 重开再点 Inject 生效。" }
   ]
 }

@@ -1,11 +1,13 @@
-// EdgeQuickPanel v1.1.0 for jinsb (iOS 27)
+// EdgeQuickPanel v1.2.0 for jinsb (iOS 27)
 // DIY frosted-glass edge handle & quick control panel in SpringBoard.
 // Features: custom grid layout (columns/width/tileHeight/radius/accent/order),
-// live toggle highlight state, 26+ built-in actions, and direct Shortcuts runner (`shortcut:Name`).
+// live toggle highlight state, 26+ built-in actions, direct Shortcuts runner (`shortcut:Name`),
+// smart App launching by display name or Bundle ID with real cached App icons,
+// and a bottom "Recent Apps" quick icon dock (respecting Face ID hidden apps).
 // Zero ObjC blocks (uses SBFloatingDockController target/action + UIView beginAnimations).
 
 const TAG = "[EdgeQuickPanel]";
-const VERSION = "1.1.0";
+const VERSION = "1.2.0";
 const TARGET = "SBFloatingDockController";
 const ACTION = "handlePresentFloatingDockHoverGesture:";
 const PREFIX = "eqp.";
@@ -50,6 +52,179 @@ let ui = null, state = null;
 const kept = {};
 const buttons = [];
 
+// ---- Installed apps & icon cache ----
+let appCache = null;
+let appCount = -1;
+let hiddenIds = [];
+const iconCache = new Map();
+
+function readHiddenIds() {
+  try {
+    const k = cls("APApplication");
+    if (!k) { hiddenIds = []; return; }
+    const found = send(k, "hiddenAppBundleIdentifiers");
+    const arr = Array.isArray(found) ? found : (found && has(found, "allObjects") ? found.allObjects() : []);
+    hiddenIds = Array.isArray(arr) ? arr.map(String) : [];
+  } catch (e) {
+    hiddenIds = [];
+  }
+}
+
+function ensureAppsLoaded() {
+  try {
+    const ctrl = shared("SBApplicationController");
+    if (!ctrl) return [];
+    const cnt = Number(send(ctrl, "valueForKeyPath:", "allInstalledApplications.@count")) || 0;
+    if (appCache && cnt === appCount) return appCache;
+    const ids = send(ctrl, "valueForKeyPath:", "allInstalledApplications.bundleIdentifier");
+    const names = send(ctrl, "valueForKeyPath:", "allInstalledApplications.displayName");
+    const off = send(ctrl, "valueForKeyPath:", "allInstalledApplications.hasHiddenTag");
+    if (!Array.isArray(ids) || !Array.isArray(names) || ids.length !== names.length) return appCache || [];
+    appCache = ids.map((id, i) => ({
+      id: typeof id === "string" ? id : "",
+      name: typeof names[i] === "string" ? names[i] : "",
+      hiddenTag: Array.isArray(off) ? !!off[i] : false,
+    })).filter(a => a.id && a.name && !a.hiddenTag);
+    appCount = cnt;
+    return appCache;
+  } catch (e) {
+    return appCache || [];
+  }
+}
+
+function appIconFor(bundleId) {
+  if (!bundleId) return null;
+  if (iconCache.has(bundleId)) return iconCache.get(bundleId);
+  try {
+    const img = cls("UIImage").call("_applicationIconImageForBundleIdentifier:format:scale:", bundleId, 2, device.scale || 3);
+    if (img) iconCache.set(bundleId, img);
+    return img || null;
+  } catch (e) {
+    return null;
+  }
+}
+
+function findAppByQuery(query) {
+  const q = String(query || "").trim();
+  if (!q) return null;
+  const list = ensureAppsLoaded();
+  if (!list.length) return null;
+  const ql = q.toLowerCase();
+
+  // Exact bundle ID match
+  let hit = list.find(a => a.id.toLowerCase() === ql);
+  if (hit) return hit;
+  // Exact display name match
+  hit = list.find(a => a.name.toLowerCase() === ql);
+  if (hit) return hit;
+  // Prefix match
+  hit = list.find(a => a.name.toLowerCase().startsWith(ql));
+  if (hit) return hit;
+  // Substring match
+  hit = list.find(a => a.name.toLowerCase().includes(ql));
+  return hit || null;
+}
+
+function getRecentApps(limit) {
+  try {
+    readHiddenIds();
+    const list = ensureAppsLoaded();
+    const byId = new Map(list.map(a => [a.id, a]));
+    const switcher = shared("SBMainSwitcherControllerCoordinator");
+    let layouts = send(switcher, "recentAppLayouts");
+    if (!Array.isArray(layouts)) {
+      if (layouts && has(layouts, "count")) {
+        const tmp = [];
+        for (let i = 0, n = layouts.count(); i < n; i++) tmp.push(layouts.call("objectAtIndex:", i));
+        layouts = tmp;
+      } else {
+        layouts = [];
+      }
+    }
+    const found = [];
+    const seen = new Set();
+    for (const layout of layouts) {
+      if (found.length >= limit) break;
+      const items = send(layout, "allItems");
+      if (!items) continue;
+      let arr = Array.isArray(items) ? items : [];
+      if (!Array.isArray(items) && has(items, "count")) {
+        for (let i = 0, n = items.count(); i < n; i++) arr.push(items.call("objectAtIndex:", i));
+      }
+      const item = arr.find(it => has(it, "bundleIdentifier"));
+      if (!item) continue;
+      const bid = String(send(item, "bundleIdentifier") || "");
+      if (!bid || seen.has(bid) || hiddenIds.includes(bid)) continue;
+      seen.add(bid);
+      const info = byId.get(bid);
+      if (info) found.push(info);
+    }
+    return found;
+  } catch (e) {
+    return [];
+  }
+}
+
+function resolveTarget(raw) {
+  const target = String(raw || "").trim();
+  if (!target) return { kind: "empty" };
+  const lower = target.toLowerCase();
+
+  // Shortcut: `shortcut:名字` or `shortcuts:名字`
+  if (lower.startsWith("shortcut:") || lower.startsWith("shortcuts:")) {
+    const colon = target.indexOf(":");
+    const name = target.slice(colon + 1).trim();
+    return { kind: "shortcut", name, url: name ? "shortcuts://run-shortcut?name=" + encodeURIComponent(name) : "shortcuts://" };
+  }
+
+  // URL scheme or web URL
+  if (target.includes("://")) {
+    return { kind: "url", url: target };
+  }
+
+  // Explicit `app:微信` prefix
+  if (lower.startsWith("app:")) {
+    const q = target.slice(4).trim();
+    const hit = findAppByQuery(q);
+    if (hit) return { kind: "app", bundleId: hit.id, name: hit.name };
+    return { kind: "app", bundleId: q, name: q };
+  }
+
+  // Looks like a Bundle ID (contains dot and ASCII only)
+  if (/^[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$/.test(target)) {
+    const hit = findAppByQuery(target);
+    return { kind: "app", bundleId: target, name: hit ? hit.name : "" };
+  }
+
+  // Otherwise treat as App display name lookup (e.g. 微信 / QQ / 支付宝)
+  const hit = findAppByQuery(target);
+  if (hit) return { kind: "app", bundleId: hit.id, name: hit.name };
+
+  return { kind: "unknown", raw: target };
+}
+
+function launchApp(bundleId) {
+  if (!bundleId) return;
+  send(sb(), "launchApplicationWithIdentifier:suspended:", bundleId, false);
+}
+
+function openTarget(raw) {
+  const res = resolveTarget(raw);
+  if (res.kind === "shortcut") {
+    log(TAG, "运行快捷指令:", res.name || "(列表)");
+    const url = cls("NSURL").call("URLWithString:", res.url);
+    if (url) send(sb(), "openURL:options:completionHandler:", url, {}, null);
+  } else if (res.kind === "url") {
+    const url = cls("NSURL").call("URLWithString:", res.url);
+    if (url) send(sb(), "openURL:options:completionHandler:", url, {}, null);
+  } else if (res.kind === "app") {
+    log(TAG, "打开 App:", res.name || res.bundleId);
+    launchApp(res.bundleId);
+  } else if (res.kind === "unknown") {
+    log(TAG, "未找到匹配 App 或链接:", res.raw);
+  }
+}
+
 function accentUIColor() {
   const map = {
     Blue: "systemBlueColor",
@@ -65,35 +240,6 @@ function accentUIColor() {
 function tick() {
   if (pref("haptics") && ui && ui.haptic) {
     try { ui.haptic.impactOccurred(); } catch (e) {}
-  }
-}
-
-function openTarget(raw) {
-  const target = String(raw || "").trim();
-  if (!target) return;
-
-  // Support `shortcut:我的快捷指令名` directly!
-  const lower = target.toLowerCase();
-  if (lower.startsWith("shortcut:") || lower.startsWith("shortcuts:")) {
-    const colon = target.indexOf(":");
-    const name = target.slice(colon + 1).trim();
-    if (!name) {
-      const u = cls("NSURL").call("URLWithString:", "shortcuts://");
-      if (u) send(sb(), "openURL:options:completionHandler:", u, {}, null);
-      return;
-    }
-    const urlStr = "shortcuts://run-shortcut?name=" + encodeURIComponent(name);
-    const url = cls("NSURL").call("URLWithString:", urlStr);
-    log(TAG, "运行快捷指令:", name);
-    if (url) send(sb(), "openURL:options:completionHandler:", url, {}, null);
-    return;
-  }
-
-  if (target.includes("://")) {
-    const url = cls("NSURL").call("URLWithString:", target);
-    if (url) send(sb(), "openURL:options:completionHandler:", url, {}, null);
-  } else {
-    send(sb(), "launchApplicationWithIdentifier:suspended:", target, false);
   }
 }
 
@@ -235,7 +381,6 @@ function activateSiri() {
   after(0.4, () => send(source, "activateFromSource:", 1));
 }
 
-// Complete action registry
 const REGISTRY = {
   dark:      { title: "深色", icon: "moon.fill", fn: toggleDarkMode, active: isDark, keepOpen: true },
   lowpower:  { title: "低电量", icon: "battery.25percent", fn: toggleLowPower, active: isLowPower, keepOpen: true },
@@ -270,7 +415,7 @@ const REGISTRY = {
   q2: { custom: true, labelKey: "q2Label", targetKey: "q2Target", fallback: "相机", icon: "camera.fill" },
   q3: { custom: true, labelKey: "q3Label", targetKey: "q3Target", fallback: "快捷指令", icon: "bolt.fill" },
   q4: { custom: true, labelKey: "q4Label", targetKey: "q4Target", fallback: "指令4", icon: "sparkles" },
-  q5: { custom: true, labelKey: "q5Label", targetKey: "q5Target", fallback: "指令5", icon: "app.badge.fill" },
+  q5: { custom: true, labelKey: "q5Label", targetKey: "q5Target", fallback: "应用5", icon: "app.badge.fill" },
 };
 
 const DEFAULT_ORDER = [
@@ -279,7 +424,7 @@ const DEFAULT_ORDER = [
   "airplane", "awake", "killbg", "shot",
   "volup", "voldown", "briup", "bridown",
   "play", "next", "cc", "lock",
-  "q1", "q2", "q3", "q4",
+  "q1", "q2", "q3", "q4", "q5",
 ];
 
 function resolveItemList() {
@@ -296,18 +441,21 @@ function resolveItemList() {
       const target = String(pref(def.targetKey) || "").trim();
       const label = String(pref(def.labelKey) || "").trim();
       if (!target && !label) continue;
-      const isShortcut = target.toLowerCase().startsWith("shortcut:") || target.toLowerCase().startsWith("shortcuts:");
+      const res = resolveTarget(target);
+      const appImg = res.kind === "app" ? appIconFor(res.bundleId) : null;
+      const displayTitle = label || (res.kind === "app" && res.name ? res.name : (res.kind === "shortcut" && res.name ? res.name : def.fallback));
       list.push({
         id,
-        title: label || def.fallback,
-        icon: isShortcut ? "bolt.circle.fill" : def.icon,
+        title: displayTitle,
+        icon: res.kind === "shortcut" ? "bolt.circle.fill" : def.icon,
+        appImage: appImg,
         targetKey: def.targetKey,
       });
     } else {
       list.push({ id, ...def });
     }
   }
-  return list.length ? list : DEFAULT_ORDER.map(id => ({ id, ...REGISTRY[id] }));
+  return list.length ? list : DEFAULT_ORDER.filter(id => !REGISTRY[id].custom).map(id => ({ id, ...REGISTRY[id] }));
 }
 
 function makeLabel(text, size, weight, tint, frame) {
@@ -333,17 +481,24 @@ function refreshActiveColors() {
   const white = color("whiteColor");
 
   for (const b of buttons) {
+    if (b.isRecent) continue;
     const active = b.item.active ? !!b.item.active() : false;
     b.view.setBackgroundColor_(active ? accent : normalBg);
-    b.img.setTintColor_(active ? white : normalFg);
-    b.lbl.setTextColor_(active ? white : normalFg);
+    if (b.img && !b.item.appImage) b.img.setTintColor_(active ? white : normalFg);
+    if (b.lbl) b.lbl.setTextColor_(active ? white : normalFg);
   }
 }
 
-function buildPanelButtons() {
+function clearPanelChrome() {
   buttons.forEach(b => b.view.removeFromSuperview());
   buttons.length = 0;
   if (ui.titleLabel) { ui.titleLabel.removeFromSuperview(); ui.titleLabel = null; }
+  if (ui.recentSep) { ui.recentSep.removeFromSuperview(); ui.recentSep = null; }
+  if (ui.recentTitle) { ui.recentTitle.removeFromSuperview(); ui.recentTitle = null; }
+}
+
+function buildPanelButtons() {
+  clearPanelChrome();
 
   const cols = clamp(Number(pref("columns")) || 4, 3, 5);
   panelW = clamp(Number(pref("panelWidth")) || 290, 220, Math.min(350, W - 28));
@@ -355,8 +510,14 @@ function buildPanelButtons() {
 
   const items = resolveItemList();
   const rows = Math.ceil(items.length / cols);
-  panelH = topY + rows * th + (rows - 1) * gap + pad;
+  let curY = topY + rows * th + (rows - 1) * gap;
 
+  const showRecents = pref("showRecents") !== false;
+  const recentLimit = clamp(Number(pref("recentCount")) || 4, 3, 6);
+  const recents = showRecents ? getRecentApps(recentLimit) : [];
+  const recentSectionH = recents.length ? 86 : 0;
+
+  panelH = curY + recentSectionH + pad;
   ui.card.layer().setCornerRadius_(radius);
 
   if (titleText) {
@@ -365,7 +526,7 @@ function buildPanelButtons() {
   }
 
   const tw = (panelW - pad * 2 - gap * (cols - 1)) / cols;
-  const iconSize = th >= 56 ? 19 : 16;
+  const iconSize = th >= 56 ? 20 : 17;
   const fontSize = cols >= 5 ? 9.5 : 10.5;
 
   for (let i = 0; i < items.length; i++) {
@@ -379,10 +540,20 @@ function buildPanelButtons() {
     tile.layer().setCornerRadius_(Math.min(16, radius - 6));
     tile.setTag_(TAG_BASE + i);
 
-    const img = make("UIImageView").initWithImage_(cls("UIImage").call("systemImageNamed:", item.icon));
-    img.setTintColor_(color("labelColor"));
-    img.setContentMode_(1);
-    img.setFrame_([(tw - iconSize) / 2, Math.round(th * 0.16), iconSize, iconSize]);
+    let img;
+    if (item.appImage) {
+      const appSz = Math.min(28, th - 26);
+      img = make("UIImageView").initWithImage_(item.appImage);
+      img.setContentMode_(1);
+      img.setClipsToBounds_(true);
+      img.layer().setCornerRadius_(Math.round(appSz * 0.24));
+      img.setFrame_([(tw - appSz) / 2, Math.max(5, Math.round((th - 20 - appSz) / 2)), appSz, appSz]);
+    } else {
+      img = make("UIImageView").initWithImage_(cls("UIImage").call("systemImageNamed:", item.icon));
+      img.setTintColor_(color("labelColor"));
+      img.setContentMode_(1);
+      img.setFrame_([(tw - iconSize) / 2, Math.round(th * 0.16), iconSize, iconSize]);
+    }
     tile.addSubview_(img);
 
     const lbl = makeLabel(item.title, fontSize, 0.25, color("labelColor"), [2, th - 20, tw - 4, 15]);
@@ -390,7 +561,47 @@ function buildPanelButtons() {
 
     addGesture("UITapGestureRecognizer", "btn." + i, tile);
     ui.content.addSubview_(tile);
-    buttons.push({ idx: i, view: tile, img, lbl, item });
+    buttons.push({ idx: i, view: tile, img, lbl, item, isRecent: false });
+  }
+
+  // ---- Bottom Recent Apps icon bar ----
+  if (recents.length) {
+    ui.recentSep = make("UIView").initWithFrame_([pad, curY + 10, panelW - pad * 2, 0.5]);
+    ui.recentSep.setBackgroundColor_(color("separatorColor"));
+    ui.content.addSubview_(ui.recentSep);
+
+    ui.recentTitle = makeLabel("最近使用", 10.5, 0.4, color("secondaryLabelColor"), [pad, curY + 15, panelW - pad * 2, 14]);
+    ui.recentTitle.setTextAlignment_(0);
+    ui.content.addSubview_(ui.recentTitle);
+
+    const slotW = (panelW - pad * 2) / recents.length;
+    const ico = recents.length >= 6 ? 34 : (recents.length === 5 ? 38 : 42);
+    const barY = curY + 32;
+
+    for (let j = 0; j < recents.length; j++) {
+      const a = recents[j];
+      const idx = items.length + j;
+      const sx = pad + j * slotW;
+      const holder = make("UIView").initWithFrame_([sx, barY, slotW, 56]);
+      holder.setTag_(TAG_BASE + idx);
+
+      const appImg = appIconFor(a.id);
+      if (appImg) {
+        const iv = make("UIImageView").initWithImage_(appImg);
+        iv.setFrame_([(slotW - ico) / 2, 0, ico, ico]);
+        iv.setContentMode_(1);
+        iv.setClipsToBounds_(true);
+        iv.layer().setCornerRadius_(Math.round(ico * 0.24));
+        holder.addSubview_(iv);
+      }
+
+      const nl = makeLabel(a.name, 9.5, 0.2, color("secondaryLabelColor"), [1, ico + 2, slotW - 2, 13]);
+      holder.addSubview_(nl);
+
+      addGesture("UITapGestureRecognizer", "btn." + idx, holder);
+      ui.content.addSubview_(holder);
+      buttons.push({ idx, view: holder, isRecent: true, item: { bundleId: a.id, name: a.name } });
+    }
   }
 
   refreshActiveColors();
@@ -407,7 +618,7 @@ function placeHandle(y) {
 
 function placePanel() {
   const px = isRight() ? (W - panelW - 14) : 14;
-  const py = clamp(handleY - panelH / 2 + HANDLE_H / 2, 60, H - panelH - 50);
+  const py = clamp(handleY - panelH / 2 + HANDLE_H / 2, 54, H - panelH - 44);
   ui.card.setFrame_([px, py, panelW, panelH]);
 }
 
@@ -539,6 +750,8 @@ function build() {
   applyAlpha();
   updateVisibility();
   startIdle();
+  // Warm installed apps list gently after start
+  after(1.0, () => { try { ensureAppsLoaded(); } catch (e) {} });
   log(TAG, `v${VERSION} 已就绪 · 侧边:`, isRight() ? "右" : "左");
 }
 
@@ -576,7 +789,10 @@ hook(TARGET, ACTION, (self, orig, g) => {
     const entry = buttons.find(b => b.idx === idx);
     if (entry) {
       tick();
-      if (entry.item.targetKey) {
+      if (entry.isRecent) {
+        hidePanel();
+        after(0.08, () => launchApp(entry.item.bundleId));
+      } else if (entry.item.targetKey) {
         hidePanel();
         after(0.08, () => openTarget(pref(entry.item.targetKey)));
       } else if (entry.item.keepOpen) {
