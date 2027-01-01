@@ -1,17 +1,19 @@
-// EdgeMusic v1.2.0 for jinsb (iOS 27)
-// - 3-tier album cover loader: MRNowPlayingController -> SBMediaController._nowPlayingInfo
-//   -> QQ Music / NetEase high-res cover image fallback (zero ObjC blocks)
+// EdgeMusic v1.3.0 for jinsb (iOS 27)
+// - Parallel QQ Music + NetEase candidate search & manual picker ("换词")
+// - Manual selection applies BOTH synced lyrics & high-res cover, persisted per songKey
+// - 3-tier album cover loader (MRNowPlaying -> SBMediaController -> QQ/NetEase cover URL)
 // - Multi-line centered synced lyrics window (3 / 5 / 7 lines, default 5)
 // - Track identity key ignores live-lyric subtitle changes in `artist`
 // - Smooth monotonic elapsed/duration progress bar
 
 const TAG = "[EdgeMusic]";
-const VERSION = "1.2.0";
+const VERSION = "1.3.0";
 const TARGET = "SBFloatingDockController";
 const ACTION = "handlePresentFloatingDockHoverGesture:";
 const PREFIX = "emusic.";
 const HANDLE_W = 54, HANDLE_H = 38, OFF_X = 22, NUB_X = 16;
 const MAX_LYRIC_ROWS = 7;
+const MAX_CANDS = 6;
 
 const make = name => cls(name).alloc();
 const color = name => cls("UIColor").call(name);
@@ -134,6 +136,31 @@ function norm(s) {
   return String(s || "").toLowerCase().replace(/[\s\-_.,'"`()（）\[\]【】!！?？·•/]/g, "");
 }
 
+function scoreCandidate(cand, title, artist, durSec) {
+  let s = 0;
+  const nt = norm(title), cn = norm(cand.title);
+  if (nt && cn === nt) s += 100;
+  else if (nt && (cn.includes(nt) || nt.includes(cn))) s += 45;
+
+  const na = norm(artist), ca = norm(cand.artist);
+  if (na && ca) {
+    if (ca === na) s += 55;
+    else if (ca.includes(na) || na.includes(ca)) s += 35;
+  }
+
+  if (durSec > 0 && cand.durSec > 0) {
+    const diff = Math.abs(durSec - cand.durSec);
+    if (diff <= 3) s += 65;
+    else if (diff <= 8) s += 30;
+    else if (diff > 30) s -= 20;
+  }
+
+  const preferNE = String(pref("lyricSource") || "QQ优先") === "网易云优先";
+  if (preferNE && cand.platform === "ne") s += 10;
+  if (!preferNE && cand.platform === "qq") s += 10;
+  return s;
+}
+
 // ---- Non-blocking HTTP helper (ephemeral NSURLSession + NSURLCache polling) ----
 const activeStops = new Set();
 function fetchRaw(urlStr, headers, maxBytes, done) {
@@ -222,98 +249,131 @@ function setCoverImage(img) {
   }
 }
 
-// ---- Provider 1: QQ Music (lyrics + cover fallback via albummid/songmid) ----
-function fetchQQ(song, key, cb) {
+// ---- Candidate persistence (NSUserDefaults) ----
+function savedMatchKey(songKey) { return "manualMatch_" + songKey; }
+
+function loadSavedMatch(songKey) {
+  if (!state) return null;
+  try {
+    const raw = state.objectForKey_(savedMatchKey(songKey));
+    if (typeof raw === "string" && raw) return JSON.parse(raw);
+  } catch (e) {}
+  return null;
+}
+
+function saveManualMatch(songKey, cand) {
+  if (!state || !cand) return;
+  try {
+    const obj = {
+      platform: cand.platform,
+      id: String(cand.id),
+      title: cand.title || "",
+      artist: cand.artist || "",
+      coverUrl: cand.coverUrl || "",
+      durSec: cand.durSec || 0,
+    };
+    state.call("setObject:forKey:", JSON.stringify(obj), savedMatchKey(songKey));
+  } catch (e) {}
+}
+
+// ---- Parallel search: QQ Music + NetEase Cloud Music ----
+function searchCandidates(song, key, cb) {
   const title = cleanTitle(song.title) || song.title;
   const artist = effectiveArtist(song);
   const kw = encodeURIComponent((title + (artist ? " " + artist : "")).trim());
-  const searchUrl = `https://c.y.qq.com/splcloud/fcgi-bin/smartbox_new.fcg?key=${kw}&inCharset=utf-8&outCharset=utf-8`;
-  const hdr = { "Referer": "https://y.qq.com/" };
+  const durSec = Math.round(song.length || 0);
 
-  fetchJSON(searchUrl, hdr, (st, body) => {
+  let pending = 2;
+  const pool = [];
+  function finish() {
     if (key !== currentSongKey) return;
-    if (st !== 200 || !body || !body.data || !body.data.song || !Array.isArray(body.data.song.itemlist)) {
-      cb(null, "", "");
-      return;
+    if (--pending > 0) return;
+    pool.forEach(c => { c.score = scoreCandidate(c, title, artist, durSec); });
+    pool.sort((a, b) => b.score - a.score);
+    cb(pool.slice(0, MAX_CANDS));
+  }
+
+  // QQ smartbox_new
+  fetchJSON(
+    `https://c.y.qq.com/splcloud/fcgi-bin/smartbox_new.fcg?key=${kw}&inCharset=utf-8&outCharset=utf-8`,
+    { "Referer": "https://y.qq.com/" },
+    (st, body) => {
+      if (st === 200 && body && body.data && body.data.song && Array.isArray(body.data.song.itemlist)) {
+        const albumList = (body.data.album && Array.isArray(body.data.album.itemlist)) ? body.data.album.itemlist : [];
+        for (const it of body.data.song.itemlist.slice(0, 4)) {
+          if (!it || !it.mid) continue;
+          const albMatch = albumList.find(a => a && a.mid && (!norm(it.singer) || norm(a.singer).includes(norm(it.singer)))) || albumList[0];
+          const coverUrl = albMatch && albMatch.mid
+            ? `https://y.gtimg.cn/music/photo_new/T002R300x300M000${albMatch.mid}.jpg`
+            : (albMatch && albMatch.pic ? String(albMatch.pic).replace(/^http:/, "https:") : "");
+          pool.push({
+            platform: "qq",
+            badge: "QQ",
+            id: String(it.mid),
+            title: String(it.name || ""),
+            artist: String(it.singer || ""),
+            coverUrl,
+            durSec: 0,
+          });
+        }
+      }
+      finish();
     }
-    const items = body.data.song.itemlist;
-    if (!items.length) { cb(null, "", ""); return; }
-    const nt = norm(title), na = norm(artist);
-    const best = items.find(it => norm(it.name) === nt && (!na || norm(it.singer).includes(na)))
-      || items.find(it => norm(it.name).includes(nt))
-      || items[0];
-    const mid = best && best.mid;
-    if (!mid) { cb(null, "", ""); return; }
+  );
 
-    // Fetch cover URL lazily if we don't have a cover image yet
-    const albumList = (body.data.album && Array.isArray(body.data.album.itemlist)) ? body.data.album.itemlist : [];
-    const albMatch = albumList.find(a => a && a.mid && (!na || norm(a.singer).includes(na))) || albumList[0];
-    const coverUrl = albMatch && albMatch.mid
-      ? `https://y.gtimg.cn/music/photo_new/T002R300x300M000${albMatch.mid}.jpg`
-      : (albMatch && albMatch.pic ? String(albMatch.pic).replace(/^http:/, "https:") : "");
-
-    const lyricUrl = `https://c.y.qq.com/lyric/fcgi-bin/fcg_query_lyric_new.fcg?songmid=${encodeURIComponent(mid)}&g_tk=5381&loginUin=0&hostUin=0&format=json&nobase64=1&inCharset=utf8&outCharset=utf-8&platform=yqq`;
-    fetchJSON(lyricUrl, hdr, (st2, body2) => {
-      if (key !== currentSongKey) return;
-      if (st2 !== 200 || !body2 || !body2.lyric) {
-        cb(null, "", coverUrl);
-        return;
+  // NetEase search/get
+  fetchJSON(
+    `https://music.163.com/api/search/get?s=${kw}&type=1&offset=0&limit=6`,
+    { "Referer": "https://music.163.com/" },
+    (st, body) => {
+      const songs = body && body.result && Array.isArray(body.result.songs) ? body.result.songs : [];
+      if (st === 200 && songs.length) {
+        for (const s of songs.slice(0, 6)) {
+          if (!s || !s.id) continue;
+          const art = Array.isArray(s.artists) ? s.artists.map(a => a.name).join("/") : "";
+          const picRaw = (s.album && (s.album.picUrl || (s.album.artist && s.album.artist.img1v1Url))) || "";
+          const coverUrl = picRaw ? String(picRaw).replace(/^http:/, "https:") + "?param=300y300" : "";
+          pool.push({
+            platform: "ne",
+            badge: "网易",
+            id: String(s.id),
+            title: String(s.name || ""),
+            artist: art,
+            coverUrl,
+            durSec: s.duration ? Math.round(Number(s.duration) / 1000) : 0,
+          });
+        }
       }
-      const lines = parseLyrics(body2.lyric);
-      if (lines.length) {
-        log(TAG, `QQ 命中: ${best.name} - ${best.singer} (${lines.length} 行)`);
-        cb(lines, "QQ", coverUrl);
-      } else {
-        cb(null, "", coverUrl);
-      }
-    });
-  });
+      finish();
+    }
+  );
 }
 
-// ---- Provider 2: NetEase Cloud Music (lyrics + crisp album picUrl) ----
-function fetchNetEase(song, key, cb) {
-  const title = cleanTitle(song.title) || song.title;
-  const artist = effectiveArtist(song);
-  const kw = encodeURIComponent((title + (artist ? " " + artist : "")).trim());
-  const searchUrl = `https://music.163.com/api/search/get?s=${kw}&type=1&offset=0&limit=6`;
-  const hdr = { "Referer": "https://music.163.com/" };
-
-  fetchJSON(searchUrl, hdr, (st, body) => {
-    if (key !== currentSongKey) return;
-    const songs = body && body.result && Array.isArray(body.result.songs) ? body.result.songs : [];
-    if (st !== 200 || !songs.length) { cb(null, "", ""); return; }
-    const nt = norm(title), na = norm(artist);
-    const artistOf = s => (Array.isArray(s.artists) ? s.artists.map(a => a.name).join(" ") : "");
-    const best = songs.find(s => norm(s.name) === nt && (!na || norm(artistOf(s)).includes(na)))
-      || songs.find(s => norm(s.name).includes(nt))
-      || songs[0];
-    const sid = best && best.id;
-    if (!sid) { cb(null, "", ""); return; }
-
-    let coverUrl = "";
-    const picRaw = (best.album && (best.album.picUrl || (best.album.artist && best.album.artist.img1v1Url))) || "";
-    if (picRaw) coverUrl = String(picRaw).replace(/^http:/, "https:") + "?param=300y300";
-
-    const lyricUrl = `https://music.163.com/api/song/lyric?os=pc&id=${encodeURIComponent(String(sid))}&lv=-1&kv=-1&tv=-1`;
-    fetchJSON(lyricUrl, hdr, (st2, body2) => {
+// Fetch lyrics (+ optional cover) for ONE chosen candidate
+function fetchLyricsForCandidate(cand, key, cb) {
+  if (!cand || !cand.id) { cb([], "", ""); return; }
+  if (cand.platform === "qq") {
+    const url = `https://c.y.qq.com/lyric/fcgi-bin/fcg_query_lyric_new.fcg?songmid=${encodeURIComponent(cand.id)}&g_tk=5381&loginUin=0&hostUin=0&format=json&nobase64=1&inCharset=utf8&outCharset=utf-8&platform=yqq`;
+    fetchJSON(url, { "Referer": "https://y.qq.com/" }, (st, body) => {
       if (key !== currentSongKey) return;
-      const raw = body2 && body2.lrc && body2.lrc.lyric;
-      if (st2 !== 200 || !raw || body2.nolyric || body2.uncollected) {
-        cb(null, "", coverUrl);
-        return;
-      }
-      const lines = parseLyrics(raw);
-      if (lines.length) {
-        log(TAG, `网易云命中: ${best.name} (${lines.length} 行)`);
-        cb(lines, "网易", coverUrl);
-      } else {
-        cb(null, "", coverUrl);
-      }
+      const lines = (st === 200 && body && body.lyric) ? parseLyrics(body.lyric) : [];
+      cb(lines, lines.length ? "QQ" : "", cand.coverUrl || "");
     });
-  });
+    return;
+  }
+  if (cand.platform === "ne") {
+    const url = `https://music.163.com/api/song/lyric?os=pc&id=${encodeURIComponent(cand.id)}&lv=-1&kv=-1&tv=-1`;
+    fetchJSON(url, { "Referer": "https://music.163.com/" }, (st, body) => {
+      if (key !== currentSongKey) return;
+      const raw = body && body.lrc && body.lrc.lyric;
+      const lines = (st === 200 && raw && !body.nolyric && !body.uncollected) ? parseLyrics(raw) : [];
+      cb(lines, lines.length ? "网易" : "", cand.coverUrl || "");
+    });
+    return;
+  }
+  cb([], "", "");
 }
 
-// ---- Provider 3: lrclib.net fallback ----
 function fetchLRCLib(song, key, cb) {
   const title = encodeURIComponent(cleanTitle(song.title) || song.title);
   const artist = encodeURIComponent(effectiveArtist(song));
@@ -322,74 +382,173 @@ function fetchLRCLib(song, key, cb) {
     ? `https://lrclib.net/api/get?track_name=${title}&artist_name=${artist}&duration=${dur}`
     : `https://lrclib.net/api/search?q=${encodeURIComponent(((cleanTitle(song.title) || song.title) + " " + effectiveArtist(song)).trim())}`;
 
-  fetchJSON(url, { "User-Agent": "EdgeMusic/1.2.0 (jinsb tweak)" }, (st, body) => {
+  fetchJSON(url, { "User-Agent": "EdgeMusic/1.3.0 (jinsb tweak)" }, (st, body) => {
     if (key !== currentSongKey) return;
     if (st === 200 && body) {
       const rec = Array.isArray(body) ? (body.find(r => r && r.syncedLyrics) || body[0]) : body;
       if (rec && rec.syncedLyrics) {
         const lines = parseLyrics(rec.syncedLyrics);
-        if (lines.length) {
-          log(TAG, `LRCLIB 命中 (${lines.length} 行)`);
-          cb(lines, "LRC", "");
-          return;
-        }
+        if (lines.length) { cb(lines, "LRC"); return; }
       }
     }
-    cb(null, "", "");
+    cb([], "");
   });
 }
 
 const lyricsCache = new Map(); // songKey -> { lines, source, coverUrl }
 let currentCoverLoaded = false;
+let currentCandidates = [];
+let pickerOpen = false;
+let pickerLoading = false;
 
-function tryLoadRemoteCover(coverUrl, key) {
-  if (!coverUrl || currentCoverLoaded || key !== currentSongKey) return;
+function tryLoadRemoteCover(coverUrl, key, force) {
+  if (!coverUrl || (!force && currentCoverLoaded) || key !== currentSongKey) return;
   const referer = coverUrl.includes("gtimg.cn") ? "https://y.qq.com/" : "https://music.163.com/";
   fetchImage(coverUrl, { "Referer": referer }, img => {
-    if (img && key === currentSongKey && !currentCoverLoaded) {
+    if (img && key === currentSongKey && (force || !currentCoverLoaded)) {
       currentCoverLoaded = true;
       setCoverImage(img);
-      log(TAG, "已加载在线高清封面");
+      log(TAG, force ? "已切换手动选中封面" : "已加载在线高清封面");
     }
   });
+}
+
+function applyCandidate(cand, songKey) {
+  if (!cand || !songKey) return;
+  tick();
+  saveManualMatch(songKey, cand);
+  pickerOpen = false;
+  layoutCard();
+  setStatusLyric(`正在加载 ${cand.badge}：${cand.title}…`);
+  if (cand.artist) ui.artistLbl.setText_(cand.artist);
+  if (cand.coverUrl) tryLoadRemoteCover(cand.coverUrl, songKey, true);
+
+  fetchLyricsForCandidate(cand, songKey, (lines, srcName, coverUrl) => {
+    if (songKey !== currentSongKey) return;
+    currentLyrics = lines;
+    currentLyricSource = srcName || cand.badge;
+    lyricsCache.set(songKey, { lines, source: currentLyricSource, coverUrl: coverUrl || cand.coverUrl || "" });
+    if (ui) {
+      ui.srcBadge.setText_(currentLyricSource);
+      if (!lines.length) setStatusLyric("该候选暂无同步歌词，点我换一条");
+    }
+    log(TAG, `手动匹配生效 [${cand.badge}] ${cand.title} (${lines.length} 行)`);
+  });
+}
+
+function openPicker() {
+  const song = readNowPlaying();
+  if (!song || !ui) return;
+  tick();
+  pickerOpen = true;
+  pickerLoading = true;
+  layoutCard();
+  renderPicker();
+  const key = makeSongKey(song);
+  searchCandidates(song, key, list => {
+    if (key !== currentSongKey) return;
+    pickerLoading = false;
+    currentCandidates = list;
+    renderPicker();
+  });
+}
+
+function closePicker() {
+  pickerOpen = false;
+  layoutCard();
+}
+
+function renderPicker() {
+  if (!ui) return;
+  if (pickerLoading) {
+    ui.pickerTitle.setText_("正在搜索 QQ 音乐 + 网易云候选…");
+    for (let i = 0; i < MAX_CANDS; i++) ui.candRows[i].setHidden_(true);
+    return;
+  }
+  if (!currentCandidates.length) {
+    ui.pickerTitle.setText_("暂未搜到候选（点右边 ↻ 重试）");
+    for (let i = 0; i < MAX_CANDS; i++) ui.candRows[i].setHidden_(true);
+    return;
+  }
+  ui.pickerTitle.setText_(`最佳候选（${currentCandidates.length} 条，点选即应用）`);
+  for (let i = 0; i < MAX_CANDS; i++) {
+    const row = ui.candRows[i];
+    if (i >= currentCandidates.length) { row.setHidden_(true); continue; }
+    const c = currentCandidates[i];
+    row.setHidden_(false);
+    ui.candTitles[i].setText_(c.title || "未知歌名");
+    const durStr = c.durSec > 0 ? " · " + fmtTime(c.durSec) : "";
+    ui.candSubs[i].setText_(`${c.badge}  ${c.artist || "未知歌手"}${durStr}`);
+  }
 }
 
 function requestLyricsFor(song, onReady) {
   cancelAllFetches();
   if (!pref("enableLyrics") || !song || !song.title) { onReady([], ""); return; }
   const key = makeSongKey(song);
+
+  // 1. Saved manual override wins immediately!
+  const saved = loadSavedMatch(key);
+  if (saved && saved.id) {
+    if (!currentCoverLoaded && saved.coverUrl) tryLoadRemoteCover(saved.coverUrl, key, false);
+    if (saved.artist && ui) ui.artistLbl.setText_(saved.artist);
+    fetchLyricsForCandidate(saved, key, (lines, srcName) => {
+      if (key !== currentSongKey) return;
+      if (lines && lines.length) {
+        lyricsCache.set(key, { lines, source: srcName, coverUrl: saved.coverUrl || "" });
+        onReady(lines, srcName);
+        return;
+      }
+      autoMatch();
+    });
+    return;
+  }
+
+  // 2. Memory cache
   if (lyricsCache.has(key)) {
     const hit = lyricsCache.get(key);
-    if (!currentCoverLoaded && hit.coverUrl) tryLoadRemoteCover(hit.coverUrl, key);
+    if (!currentCoverLoaded && hit.coverUrl) tryLoadRemoteCover(hit.coverUrl, key, false);
     onReady(hit.lines, hit.source);
     return;
   }
 
-  const preferNE = String(pref("lyricSource") || "QQ优先") === "网易云优先";
-  const chain = preferNE ? [fetchNetEase, fetchQQ, fetchLRCLib] : [fetchQQ, fetchNetEase, fetchLRCLib];
-  let savedCoverUrl = "";
+  autoMatch();
 
-  function step(idx) {
-    if (key !== currentSongKey) return;
-    if (idx >= chain.length) {
-      lyricsCache.set(key, { lines: [], source: "", coverUrl: savedCoverUrl });
-      onReady([], "");
-      return;
-    }
-    chain[idx](song, key, (lines, srcName, coverUrl) => {
+  function autoMatch() {
+    searchCandidates(song, key, list => {
       if (key !== currentSongKey) return;
-      if (coverUrl && !savedCoverUrl) savedCoverUrl = coverUrl;
-      if (!currentCoverLoaded && savedCoverUrl) tryLoadRemoteCover(savedCoverUrl, key);
-      if (lines && lines.length) {
-        lyricsCache.set(key, { lines, source: srcName, coverUrl: savedCoverUrl });
-        if (lyricsCache.size > 40) lyricsCache.delete(lyricsCache.keys().next().value);
-        onReady(lines, srcName);
-      } else {
-        step(idx + 1);
+      currentCandidates = list;
+      let coverSaved = "";
+      const firstCover = list.find(c => c.coverUrl);
+      if (firstCover) {
+        coverSaved = firstCover.coverUrl;
+        if (!currentCoverLoaded) tryLoadRemoteCover(coverSaved, key, false);
       }
+      function tryIdx(idx) {
+        if (key !== currentSongKey) return;
+        if (idx >= Math.min(3, list.length)) {
+          fetchLRCLib(song, key, (lines, srcName) => {
+            if (key !== currentSongKey) return;
+            lyricsCache.set(key, { lines, source: srcName, coverUrl: coverSaved });
+            onReady(lines, srcName);
+          });
+          return;
+        }
+        const cand = list[idx];
+        fetchLyricsForCandidate(cand, key, (lines, srcName, cUrl) => {
+          if (key !== currentSongKey) return;
+          if (lines && lines.length) {
+            lyricsCache.set(key, { lines, source: srcName, coverUrl: cUrl || coverSaved });
+            if (lyricsCache.size > 40) lyricsCache.delete(lyricsCache.keys().next().value);
+            onReady(lines, srcName);
+          } else {
+            tryIdx(idx + 1);
+          }
+        });
+      }
+      tryIdx(0);
     });
   }
-  step(0);
 }
 
 // ---- Now playing reader + 3-tier artwork + smooth monotonic clock ----
@@ -466,7 +625,6 @@ function readNowPlaying() {
         const sinceRaw = send(data, "valueForKey:", "elapsedTimeTimestamp");
         let since = Number(sinceRaw);
         if (!Number.isFinite(since) || since <= 0) since = 0;
-
         return {
           title,
           artist: str("trackArtistName") || str("artistName"),
@@ -539,7 +697,7 @@ function computeProgress(song) {
 // ---- UI state ----
 let on = true, locked = false, landscape = false, isOpen = false, nubbed = false;
 let W = 0, H = 0, handleY = 0, idleId = 0, dragStartY = 0;
-let panelW = 292, panelH = 340;
+let panelW = 296, panelH = 340;
 let ui = null, state = null, pollStop = null;
 let currentSongKey = "", currentLyrics = [], currentLyricSource = "";
 
@@ -628,7 +786,9 @@ function updateUI() {
     currentSongKey = key;
     currentLyrics = [];
     currentLyricSource = "";
+    currentCandidates = [];
     currentCoverLoaded = false;
+    pickerOpen = false;
     localElapsed = song.elapsed >= 0 ? song.elapsed : 0;
     lastSyncElapsed = song.elapsed >= 0 ? song.elapsed : -1;
     lastTickMs = Date.now();
@@ -644,22 +804,20 @@ function updateUI() {
       setCoverImage(null);
     }
 
-    log(TAG, `切歌[${song.srcTag}]: ${song.title} | dur=${song.length} localCover=${currentCoverLoaded}`);
-
     if (pref("enableLyrics")) {
-      setStatusLyric("正在匹配歌词…");
+      setStatusLyric("正在匹配歌词…（点我可手选候选）");
       requestLyricsFor(song, (lines, srcName) => {
         if (key !== currentSongKey) return;
         currentLyrics = lines;
         currentLyricSource = srcName;
         if (ui) ui.srcBadge.setText_(srcName);
-        if (!lines.length && isOpen && ui) setStatusLyric("暂未匹配到同步歌词");
+        if (!lines.length && isOpen && ui) setStatusLyric("未自动匹配，点我手选候选");
       });
     } else {
       setStatusLyric("歌词联网已关闭");
     }
+    layoutCard();
   } else if (!currentCoverLoaded && song.artworkImg) {
-    // Late local artwork arrival
     currentCoverLoaded = true;
     setCoverImage(song.artworkImg);
   }
@@ -671,15 +829,15 @@ function updateUI() {
   ui.progFill.setFrame_([0, 0, Math.round(ui.progTrackW * ratio), 3.5]);
   ui.playImg.setImage_(cls("UIImage").call("systemImageNamed:", song.playing ? "pause.fill" : "play.fill"));
 
-  if (currentLyrics.length) renderLyricsAt(elapsed);
+  if (!pickerOpen && currentLyrics.length) renderLyricsAt(elapsed);
 }
 
 function layoutCard() {
-  panelW = clamp(Number(pref("panelWidth")) || 292, 240, Math.min(340, W - 28));
+  panelW = clamp(Number(pref("panelWidth")) || 296, 240, Math.min(340, W - 28));
   const radius = clamp(Number(pref("cornerRadius")) || 24, 16, 32);
   const count = visibleLineCount();
   const rowH = 24;
-  const lyricBoxH = count * rowH + 22;
+  const lyricBoxH = pickerOpen ? 268 : (count * rowH + 22);
   const pad = 16;
   panelH = pad + 62 + 14 + lyricBoxH + 14 + 3.5 + 24 + 58 + pad;
 
@@ -691,19 +849,38 @@ function layoutCard() {
   ui.coverWrap.setFrame_([pad, pad, 62, 62]);
   ui.coverImg.setFrame_([0, 0, 62, 62]);
   const textX = pad + 62 + 12;
-  const textW = panelW - textX - pad;
+  const matchBtnW = 54;
+  const textW = panelW - textX - pad - matchBtnW - 6;
   ui.titleLbl.setFrame_([textX, pad + 10, textW, 22]);
   ui.artistLbl.setFrame_([textX, pad + 34, textW, 18]);
+
+  ui.matchBtn.setFrame_([panelW - pad - matchBtnW, pad + 17, matchBtnW, 28]);
+  ui.matchLbl.setFrame_([0, 0, matchBtnW, 28]);
+  ui.matchLbl.setText_(pickerOpen ? "返回" : "换词");
 
   const boxW = panelW - pad * 2;
   const boxY = pad + 76;
   ui.lyricBox.setFrame_([pad, boxY, boxW, lyricBoxH]);
+  ui.pickerBox.setFrame_([pad, boxY, boxW, lyricBoxH]);
+  ui.lyricBox.setHidden_(pickerOpen);
+  ui.pickerBox.setHidden_(!pickerOpen);
+
   for (let i = 0; i < MAX_LYRIC_ROWS; i++) {
     const lbl = ui.lyricRows[i];
-    lbl.setHidden_(i >= count);
+    lbl.setHidden_(pickerOpen || i >= count);
     lbl.setFrame_([10, 11 + i * rowH, boxW - 20, rowH]);
   }
   ui.srcBadge.setFrame_([boxW - 44, lyricBoxH - 17, 36, 14]);
+
+  // Picker layout
+  ui.pickerTitle.setFrame_([10, 8, boxW - 50, 18]);
+  ui.retryBtn.setFrame_([boxW - 36, 4, 28, 26]);
+  for (let i = 0; i < MAX_CANDS; i++) {
+    const ry = 32 + i * 38;
+    ui.candRows[i].setFrame_([8, ry, boxW - 16, 34]);
+    ui.candTitles[i].setFrame_([8, 2, boxW - 32, 17]);
+    ui.candSubs[i].setFrame_([8, 19, boxW - 32, 13]);
+  }
 
   const progY = boxY + lyricBoxH + 14;
   ui.progTrackW = boxW;
@@ -772,6 +949,7 @@ function showPanel() {
 function hidePanel() {
   if (!ui || !isOpen) return;
   isOpen = false;
+  pickerOpen = false;
   if (pollStop) { pollStop(); pollStop = null; }
   ui.shade.setUserInteractionEnabled_(false);
   animate(0.2, () => {
@@ -791,10 +969,7 @@ function updateVisibility() {
 
 function build() {
   const scene = send(sb(), "windowSceneManager") && send(sb().windowSceneManager(), "embeddedDisplayWindowScene");
-  if (!scene) {
-    after(1.5, () => { if (!ui) build(); });
-    return;
-  }
+  if (!scene) { after(1.5, () => { if (!ui) build(); }); return; }
   const sz = scene.screen().bounds();
   W = Math.min(sz[2], sz[3]);
   H = Math.max(sz[2], sz[3]);
@@ -807,7 +982,7 @@ function build() {
   window.setBackgroundColor_(color("clearColor"));
   whenGone(window, "setHidden:", 1);
 
-  ui = { window, target: make(TARGET), progTrackW: 260, lyricRows: [] };
+  ui = { window, target: make(TARGET), progTrackW: 264, lyricRows: [], candRows: [], candTitles: [], candSubs: [] };
 
   ui.shade = make("UIView").initWithFrame_([0, 0, W, H]);
   ui.shade.setBackgroundColor_(color("blackColor").call("colorWithAlphaComponent:", 0.25));
@@ -832,24 +1007,63 @@ function build() {
   ui.content.addSubview_(ui.coverWrap);
   addGesture("UITapGestureRecognizer", "cover", ui.coverWrap);
 
-  ui.titleLbl = makeLabel("当前无播放内容", 16, 0.6, color("labelColor"), [90, 26, 180, 22], 0);
-  ui.artistLbl = makeLabel("等待播放…", 13, 0.2, color("secondaryLabelColor"), [90, 50, 180, 18], 0);
+  ui.titleLbl = makeLabel("当前无播放内容", 16, 0.6, color("labelColor"), [90, 26, 130, 22], 0);
+  ui.artistLbl = makeLabel("等待播放…", 12.5, 0.2, color("secondaryLabelColor"), [90, 50, 130, 18], 0);
   ui.content.addSubview_(ui.titleLbl);
   ui.content.addSubview_(ui.artistLbl);
 
-  ui.lyricBox = make("UIView").initWithFrame_([16, 92, 260, 142]);
+  ui.matchBtn = make("UIView").initWithFrame_([226, 33, 54, 28]);
+  ui.matchBtn.setBackgroundColor_(color("tertiarySystemFillColor"));
+  ui.matchBtn.layer().setCornerRadius_(14);
+  ui.matchLbl = makeLabel("换词", 12, 0.5, color("labelColor"), [0, 0, 54, 28], 1);
+  ui.matchBtn.addSubview_(ui.matchLbl);
+  ui.content.addSubview_(ui.matchBtn);
+  addGesture("UITapGestureRecognizer", "match", ui.matchBtn);
+
+  // Lyrics box (tap anywhere on it opens manual picker)
+  ui.lyricBox = make("UIView").initWithFrame_([16, 92, 264, 142]);
   ui.lyricBox.setBackgroundColor_(color("tertiarySystemFillColor"));
   ui.lyricBox.layer().setCornerRadius_(14);
   for (let i = 0; i < MAX_LYRIC_ROWS; i++) {
-    const lbl = makeLabel("", 12.5, 0.25, color("secondaryLabelColor"), [10, 11 + i * 24, 240, 24], 1);
+    const lbl = makeLabel("", 12.5, 0.25, color("secondaryLabelColor"), [10, 11 + i * 24, 244, 24], 1);
     ui.lyricBox.addSubview_(lbl);
     ui.lyricRows.push(lbl);
   }
-  ui.srcBadge = makeLabel("", 9, 0.4, color("tertiaryLabelColor"), [216, 125, 36, 14], 2);
+  ui.srcBadge = makeLabel("", 9, 0.4, color("tertiaryLabelColor"), [220, 125, 36, 14], 2);
   ui.lyricBox.addSubview_(ui.srcBadge);
   ui.content.addSubview_(ui.lyricBox);
+  addGesture("UITapGestureRecognizer", "match", ui.lyricBox);
 
-  ui.progBg = make("UIView").initWithFrame_([16, 248, 260, 3.5]);
+  // Candidate picker box
+  ui.pickerBox = make("UIView").initWithFrame_([16, 92, 264, 268]);
+  ui.pickerBox.setBackgroundColor_(color("tertiarySystemFillColor"));
+  ui.pickerBox.layer().setCornerRadius_(14);
+  ui.pickerBox.setHidden_(true);
+  ui.pickerTitle = makeLabel("最佳候选", 11.5, 0.5, color("secondaryLabelColor"), [10, 8, 214, 18], 0);
+  ui.pickerBox.addSubview_(ui.pickerTitle);
+
+  ui.retryBtn = makeLabel("↻", 16, 0.5, color("labelColor"), [228, 4, 28, 26], 1);
+  ui.retryBtn.setUserInteractionEnabled_(true);
+  ui.pickerBox.addSubview_(ui.retryBtn);
+  addGesture("UITapGestureRecognizer", "retry", ui.retryBtn);
+
+  for (let i = 0; i < MAX_CANDS; i++) {
+    const row = make("UIView").initWithFrame_([8, 32 + i * 38, 248, 34]);
+    row.setBackgroundColor_(color("secondarySystemFillColor"));
+    row.layer().setCornerRadius_(9);
+    const tLbl = makeLabel("", 12.5, 0.55, color("labelColor"), [8, 2, 232, 17], 0);
+    const sLbl = makeLabel("", 10.5, 0.25, color("secondaryLabelColor"), [8, 19, 232, 13], 0);
+    row.addSubview_(tLbl);
+    row.addSubview_(sLbl);
+    ui.pickerBox.addSubview_(row);
+    addGesture("UITapGestureRecognizer", "cand_" + i, row);
+    ui.candRows.push(row);
+    ui.candTitles.push(tLbl);
+    ui.candSubs.push(sLbl);
+  }
+  ui.content.addSubview_(ui.pickerBox);
+
+  ui.progBg = make("UIView").initWithFrame_([16, 248, 264, 3.5]);
   ui.progBg.setBackgroundColor_(color("tertiarySystemFillColor"));
   ui.progBg.layer().setCornerRadius_(1.75);
   ui.progFill = make("UIView").initWithFrame_([0, 0, 0, 3.5]);
@@ -859,7 +1073,7 @@ function build() {
   ui.content.addSubview_(ui.progBg);
 
   ui.timeLeft = makeLabel("0:00", 10.5, 0.3, color("secondaryLabelColor"), [16, 256, 60, 14], 0);
-  ui.timeRight = makeLabel("0:00", 10.5, 0.3, color("secondaryLabelColor"), [216, 256, 60, 14], 2);
+  ui.timeRight = makeLabel("0:00", 10.5, 0.3, color("secondaryLabelColor"), [220, 256, 60, 14], 2);
   ui.content.addSubview_(ui.timeLeft);
   ui.content.addSubview_(ui.timeRight);
 
@@ -916,7 +1130,7 @@ function build() {
   updateVisibility();
   startIdle();
   after(0.8, () => { try { ensureMRSource(); } catch (e) {} });
-  log(TAG, `v${VERSION} 已就绪 · 行数:`, visibleLineCount(), "首选歌词:", pref("lyricSource") || "QQ优先");
+  log(TAG, `v${VERSION} 已就绪 · 支持手动匹配候选`);
 }
 
 hook(TARGET, ACTION, (self, orig, g) => {
@@ -924,17 +1138,25 @@ hook(TARGET, ACTION, (self, orig, g) => {
   if (!name.startsWith(PREFIX)) return orig();
   const kind = name.slice(PREFIX.length);
 
-  if (kind === "tap") {
-    if (isOpen) hidePanel();
-    else showPanel();
-    return;
-  }
+  if (kind === "tap") { if (isOpen) hidePanel(); else showPanel(); return; }
   if (kind === "shade") { hidePanel(); return; }
   if (kind === "pan") {
     const st = Number(g.state());
     if (st === 1) { idleId++; if (nubbed) setNubbed(false); dragStartY = handleY; }
     else if (st === 2) { const tr = g.translationInView_(ui.window); placeHandle(dragStartY + tr[1]); }
     else if (st === 3 || st === 4) { if (state) state.call("setDouble:forKey:", handleY, "handleY"); startIdle(); }
+    return;
+  }
+  if (kind === "match") {
+    if (pickerOpen) closePicker();
+    else openPicker();
+    return;
+  }
+  if (kind === "retry") { openPicker(); return; }
+  if (kind.startsWith("cand_")) {
+    const idx = Number(kind.slice(5));
+    const cand = currentCandidates[idx];
+    if (cand && currentSongKey) applyCandidate(cand, currentSongKey);
     return;
   }
   if (kind === "prev") {
@@ -995,7 +1217,7 @@ onPrefs(() => {
   if (isOpen) { layoutCard(); updateUI(); }
   if (!pref("shrink") && nubbed) setNubbed(false);
   else startIdle();
-  log(TAG, "设置已更新 · 行数:", visibleLineCount(), "首选歌词:", pref("lyricSource") || "QQ优先");
+  log(TAG, "设置已更新 · 行数:", visibleLineCount());
 });
 
 after(0.3, build);

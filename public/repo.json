@@ -5,13 +5,13 @@
   {
    "id": "com.leguan.jinsb.edgemusic",
    "name": "侧边栏音乐播放器 · EdgeMusic",
-   "version": "1.2.0",
+   "version": "1.3.0",
    "author": "樂樂觀",
-   "description": "v1.2.0：新增三保险封面加载（MRNowPlaying / SBMediaController / QQ音乐&网易云高清封面自动兜底），并将歌词框升级为多行居中高亮视图（默认 5 行，可在设置切 3/5/7 行）。",
+   "description": "v1.3.0：新增「🔍 换词 / 手动匹配候选」面板！点击右上角换词按钮（或歌词区），并发检索 QQ 音乐与网易云音乐最多 6 个最佳候选，点选即刻应用对应歌词与高清封面，并本地记住偏好。",
    "section": "08 效率与手势",
    "only": "bar",
-   "file": "packages/com.leguan.jinsb.edgemusic-1.2.0.json",
-   "sha256": "db149cd203435d9b55ceaaaa4854655b2c15835debaae3d7998006ee1a46c13c"
+   "file": "packages/com.leguan.jinsb.edgemusic-1.3.0.json",
+   "sha256": "1ffa546acea86e87eacadf94b16cfc6b7c14064325904c682ffec0c2547efec9"
   },
   {
    "id": "com.leguan.jinsb.edgequickpanel",
