@@ -2,7 +2,7 @@
   "id": "com.leguan.jinsb.notifshield",
   "name": "通知降噪与锁屏隐私盾 · NotifShield",
   "version": "1.0.0",
-  "author": "Leguan & 罐罐",
+  "author": "樂樂觀",
   "section": "02 锁屏与通知",
   "description": "纯本地按关键词/App 静音营销通知，并在锁屏时自动隐藏指定 App 或验证码/资金类敏感通知预览。支持「仅记录日志」试运行，零联网。",
   "prefs": [

@@ -1,27 +1,27 @@
 {
- "name": "Leguan 专属实用源",
+ "name": "樂樂觀 实用源",
  "description": "自用 iOS 27 jinsb 实用插件源：通知降噪 & 锁屏隐私盾、侧边悬浮全能效率面板。",
  "packages": [
   {
    "id": "com.leguan.jinsb.edgequickpanel",
    "name": "侧边全能效率面板 · EdgeQuickPanel",
    "version": "1.1.0",
-   "author": "Leguan & 罐罐",
+   "author": "樂樂觀",
    "description": "v1.1.0 大升级：支持 DIY 布局（列数/宽度/圆角/配色/自由排序）、实时高亮状态，新增 Wi-Fi/蓝牙/静音/常亮/音量/亮度/媒体/Siri/聚焦等 20+ 功能，支持填 shortcut:快捷指令名 直接运行指定快捷指令。",
    "section": "08 效率与手势",
    "only": "bar",
    "file": "packages/com.leguan.jinsb.edgequickpanel-1.1.0.json",
-   "sha256": "011e88cb27996f62e5dceb5e591437d14e2827f636dbdf6b074ae9ebf05da2d1"
+   "sha256": "5b795d4464af35f42e59af567fff8f900fa159e32078b477aa25d72a84a0647c"
   },
   {
    "id": "com.leguan.jinsb.notifshield",
    "name": "通知降噪与锁屏隐私盾 · NotifShield",
    "version": "1.0.0",
-   "author": "Leguan & 罐罐",
+   "author": "樂樂觀",
    "description": "纯本地按关键词/App 静音营销通知，并在锁屏时自动隐藏指定 App 或验证码/资金类敏感通知预览。支持「仅记录日志」试运行，零联网。",
    "section": "02 锁屏与通知",
    "file": "packages/com.leguan.jinsb.notifshield-1.0.0.json",
-   "sha256": "0dc91104f5f3e05b6d6979579a4147fc8f281bff2d1caae6709111a25a9ced90"
+   "sha256": "52c0f61c3f52b889dbd061d9b0f8cbf2abbb9171cfa06990f490aee0b218279d"
   }
  ]
 }

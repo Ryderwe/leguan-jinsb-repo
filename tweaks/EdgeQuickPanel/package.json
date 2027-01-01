@@ -2,7 +2,7 @@
   "id": "com.leguan.jinsb.edgequickpanel",
   "name": "侧边全能效率面板 · EdgeQuickPanel",
   "version": "1.1.0",
-  "author": "Leguan & 罐罐",
+  "author": "樂樂觀",
   "section": "08 效率与手势",
   "only": "bar",
   "description": "v1.1.0 大升级：支持 DIY 布局（列数/宽度/圆角/配色/自由排序）、实时高亮状态，新增 Wi-Fi/蓝牙/静音/常亮/音量/亮度/媒体/Siri/聚焦等 20+ 功能，支持填 shortcut:快捷指令名 直接运行指定快捷指令。",
