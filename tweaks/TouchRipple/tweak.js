@@ -1,6 +1,6 @@
-// TouchRipple v1.0.0 for jinsb (iOS 27)
-// Lightweight passive tap-ripple ring pool on SpringBoard window.
-// Zero touch interception, zero scroll-event overhead, reusable 6-ring pool.
+// TouchRipple v1.1.0 for jinsb (iOS 27)
+// Fixes: explicit window.setHidden_(false), proper NSArray count/objectAtIndex iteration,
+// and pure UIView glowing circle (no raw CGColorRef crash risk).
 
 const TAG = "[TouchRipple]";
 const TARGET = "SBFloatingDockController";
@@ -31,7 +31,8 @@ function animate(seconds, change) {
   finally { v.call("commitAnimations"); }
 }
 
-let on = true, locked = false, ui = null, ringIdx = 0, attached = false;
+let on = true, locked = false, ui = null, ringIdx = 0;
+const attachedWins = new Set();
 
 function spawnRipple(x, y) {
   if (!ui || !on || locked) return;
@@ -40,30 +41,33 @@ function spawnRipple(x, y) {
   const size = clamp(Number(pref("size")) || 66, 36, 120);
   const dur = clamp(Number(pref("duration")) || 0.45, 0.25, 0.9);
   const alpha = clamp(Number(pref("opacity")) || 0.65, 0.2, 0.9);
-  const bw = clamp(Number(pref("borderWidth")) || 2.5, 1.5, 5.0);
   const tint = rippleColor();
 
   ring.setFrame_([x - size / 2, y - size / 2, size, size]);
   ring.layer().setCornerRadius_(size / 2);
-  ring.layer().setBorderWidth_(bw);
-  ring.layer().setBorderColor_(tint.CGColor());
-  ring.setBackgroundColor_(tint.call("colorWithAlphaComponent:", 0.14));
-  ring.setTransform_([0.25, 0, 0, 0.25, 0, 0]);
+  ring.setBackgroundColor_(tint.call("colorWithAlphaComponent:", 0.38));
+  ring.setTransform_([0.22, 0, 0, 0.22, 0, 0]);
   ring.setAlpha_(alpha);
   ring.setHidden_(false);
 
   animate(dur, () => {
-    ring.setTransform_([1.25, 0, 0, 1.25, 0, 0]);
+    ring.setTransform_([1.35, 0, 0, 1.35, 0, 0]);
     ring.setAlpha_(0);
   });
 }
 
 function attachPassiveTap(scene) {
-  if (attached || !ui) return;
+  if (!ui || !scene) return;
+  let added = 0;
   try {
-    const wins = send(scene, "windows") || [];
-    for (const w of wins) {
+    const wins = send(scene, "windows");
+    if (!wins) return;
+    const count = has(wins, "count") ? Number(send(wins, "count")) : (Array.isArray(wins) ? wins.length : 0);
+    for (let i = 0; i < count; i++) {
+      const w = has(wins, "objectAtIndex:") ? send(wins, "objectAtIndex:", i) : wins[i];
       if (!w || w === ui.window) continue;
+      const key = String(w);
+      if (attachedWins.has(key)) continue;
       if (send(w, "isHidden")) continue;
       const g = make("UITapGestureRecognizer").call("initWithTarget:action:", ui.target, ACTION);
       g.setName_(PREFIX + "tap");
@@ -72,10 +76,13 @@ function attachPassiveTap(scene) {
       send(g, "setDelaysTouchesEnded:", false);
       send(g, "setRequiresExclusiveTouchType:", false);
       w.addGestureRecognizer_(g);
-      attached = true;
-      break;
+      attachedWins.add(key);
+      added++;
     }
-  } catch (e) {}
+    if (added > 0) log(TAG, `已挂载 ${added} 个窗口`);
+  } catch (e) {
+    log(TAG, "挂载失败:", String(e));
+  }
 }
 
 function build() {
@@ -89,6 +96,7 @@ function build() {
   window.setWindowLevel_(2200);
   window.setBackgroundColor_(color("clearColor"));
   window.setUserInteractionEnabled_(false);
+  window.setHidden_(!on || locked);
   whenGone(window, "setHidden:", 1);
 
   ui = { window, target: make(TARGET), rings: [] };
@@ -101,7 +109,7 @@ function build() {
   }
   attachPassiveTap(scene);
   after(1.5, () => attachPassiveTap(scene));
-  log(TAG, "v1.0.0 已就绪");
+  log(TAG, "v1.1.0 已就绪");
 }
 
 hook(TARGET, ACTION, (self, orig, g) => {

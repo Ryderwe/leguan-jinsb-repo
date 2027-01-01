@@ -5,13 +5,13 @@
   {
    "id": "com.leguan.jinsb.clipbubble",
    "name": "悬浮剪贴板历史 · ClipBubble",
-   "version": "1.0.0",
+   "version": "1.0.1",
    "author": "樂樂觀",
-   "description": "轻量侧边悬浮剪贴板抽屉！自动记录最近复制的 20 条文本（低开销 changeCount 轮询），点击任意条目即可一键重新复制回剪贴板，支持清空与持久化。",
+   "description": "v1.0.1：修复首次注入窗口默认隐藏导致侧边把手不显示的问题。自动记录最近复制的 20 条文本，点击一键回填剪贴板。",
    "section": "08 效率与手势",
    "only": "bar",
-   "file": "packages/com.leguan.jinsb.clipbubble-1.0.0.json",
-   "sha256": "5c3ad8efe544aba7f75b2756636ce0a53f2b830daba9cb5b6ffbd053f1661823"
+   "file": "packages/com.leguan.jinsb.clipbubble-1.0.1.json",
+   "sha256": "2af3a5d32a537eeb812e19ffeb44c338bf4cfe002ba05e7cc675e90dd9a35839"
   },
   {
    "id": "com.leguan.jinsb.edgemusic",
@@ -59,13 +59,13 @@
   {
    "id": "com.leguan.jinsb.touchripple",
    "name": "全局触控涟漪 · TouchRipple",
-   "version": "1.0.0",
+   "version": "1.1.0",
    "author": "樂樂觀",
-   "description": "轻量酷炫的全局点击涟漪光环特效！使用被动点击监听 + 复用光环池（不拦截任何滑动与点击、零滚动开销），支持 5 种配色、尺寸、时长与透明度自定义。",
+   "description": "v1.1.0：修复窗口默认隐藏、NSArray 遍历及 CGColor 兼容性问题，改为纯 UIView 发光涟漪环并正确挂载主屏窗口。",
    "section": "08 效率与手势",
    "only": "bar",
-   "file": "packages/com.leguan.jinsb.touchripple-1.0.0.json",
-   "sha256": "19beec84dd59e7b665dabfb6d168e3c0ed34b77ecdb8feca868a4491a45b8aaa"
+   "file": "packages/com.leguan.jinsb.touchripple-1.1.0.json",
+   "sha256": "7aa5c1cd93fa75675df214bf8427466f75b2c29b1bd670e6d4a54ccb63893859"
   }
  ],
  "icon": "https://raw.githubusercontent.com/Ryderwe/leguan-jinsb-repo/main/public/icon.png"

@@ -205,9 +205,10 @@ function build() {
   addG("UITapGestureRecognizer", "shade", ui.shade);
 
   placeHandle(handleY);
+  ui.window.setHidden_(!on || locked);
   try { lastCC = Number(cls("UIPasteboard").generalPasteboard().changeCount()); } catch (e) {}
   every(1.2, () => { if (on) checkPasteboard(); });
-  log(TAG, "v1.0.0 已就绪");
+  log(TAG, "v1.0.1 已就绪 · handleY:", handleY);
 }
 
 hook(TARGET, ACTION, (self, orig, g) => {

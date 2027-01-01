@@ -1,11 +1,11 @@
 {
   "id": "com.leguan.jinsb.clipbubble",
   "name": "悬浮剪贴板历史 · ClipBubble",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "author": "樂樂觀",
   "section": "08 效率与手势",
   "only": "bar",
-  "description": "轻量侧边悬浮剪贴板抽屉！自动记录最近复制的 20 条文本（低开销 changeCount 轮询），点击任意条目即可一键重新复制回剪贴板，支持清空与持久化。",
+  "description": "v1.0.1：修复首次注入窗口默认隐藏导致侧边把手不显示的问题。自动记录最近复制的 20 条文本，点击一键回填剪贴板。",
   "prefs": [
     { "key": "side", "title": "把手停靠侧", "kind": "choice", "options": ["Right", "Left"], "default": "Right" },
     { "key": "maxItems", "title": "最多保存条数", "kind": "slider", "min": 5, "max": 20, "step": 1, "default": 15 },
