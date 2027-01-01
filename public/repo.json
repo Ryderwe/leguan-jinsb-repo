@@ -1,18 +1,7 @@
 {
  "name": "樂樂觀 实用源",
- "description": "自用 iOS 27 jinsb 实用插件源：通知降噪 & 锁屏隐私盾、侧边效率面板、侧边栏音乐播放器、灵动岛滚动歌词条、悬浮剪贴板历史、全局触控涟漪。",
+ "description": "自用 iOS 27 jinsb 实用插件源：通知降噪 & 锁屏隐私盾、侧边效率面板、侧边栏音乐播放器、灵动岛滚动歌词条、全局触控涟漪。",
  "packages": [
-  {
-   "id": "com.leguan.jinsb.clipbubble",
-   "name": "悬浮剪贴板历史 · ClipBubble",
-   "version": "1.0.1",
-   "author": "樂樂觀",
-   "description": "v1.0.1：修复首次注入窗口默认隐藏导致侧边把手不显示的问题。自动记录最近复制的 20 条文本，点击一键回填剪贴板。",
-   "section": "08 效率与手势",
-   "only": "bar",
-   "file": "packages/com.leguan.jinsb.clipbubble-1.0.1.json",
-   "sha256": "2af3a5d32a537eeb812e19ffeb44c338bf4cfe002ba05e7cc675e90dd9a35839"
-  },
   {
    "id": "com.leguan.jinsb.edgemusic",
    "name": "侧边栏音乐播放器 · EdgeMusic",
