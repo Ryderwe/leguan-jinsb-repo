@@ -7,7 +7,7 @@
 // Zero ObjC blocks (uses SBFloatingDockController target/action + UIView beginAnimations).
 
 const TAG = "[EdgeQuickPanel]";
-const VERSION = "1.7.1";
+const VERSION = "1.7.2";
 
 const TAB_KEYS = ["all", "toggles", "actions", "apps"];
 const SLOT_KEYS = ["q1", "q2", "q3", "q4", "q5"];
@@ -1200,7 +1200,11 @@ function placePanel() {
     px = isRight() ? (W - panelW - 14) : 14;
     py = clamp(handleY - panelH / 2 + handleHeightVal() / 2, 54, H - panelH - 44);
   }
+  // Reset transform to identity BEFORE setFrame so UIKit never skews padding/contentView!
+  try { ui.card.setTransform_([1, 0, 0, 1, 0, 0]); } catch (e) {}
   ui.card.setFrame_([px, clamp(py, 44, H - panelH - 36), panelW, panelH]);
+  try { ui.card.setBounds_([0, 0, panelW, panelH]); } catch (e) {}
+  try { ui.content.setFrame_([0, 0, panelW, panelH]); } catch (e) {}
 }
 
 function applyAlpha() {
@@ -1280,7 +1284,10 @@ function hidePanel() {
     applyAlpha();
   });
   after(d + 0.03, () => {
-    if (!isOpen && ui) ui.card.setHidden_(true);
+    if (!isOpen && ui) {
+      ui.card.setHidden_(true);
+      try { ui.card.setTransform_([1, 0, 0, 1, 0, 0]); } catch (e) {}
+    }
   });
   startIdle();
 }
