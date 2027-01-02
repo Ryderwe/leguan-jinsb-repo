@@ -1,4 +1,4 @@
-// EdgeQuickPanel v1.9.2 for jinsb (iOS 27)
+// EdgeQuickPanel v1.9.3 for jinsb (iOS 27)
 // DIY frosted-glass edge handle & quick control panel in SpringBoard.
 // Features: custom grid layout (columns/width/tileHeight/radius/accent/order),
 // live toggle highlight state, 26+ built-in actions, direct Shortcuts runner (`shortcut:Name`),
@@ -7,11 +7,11 @@
 // Zero ObjC blocks (uses SBFloatingDockController target/action + UIView beginAnimations).
 
 const TAG = "[EdgeQuickPanel]";
-const VERSION = "1.9.2";
+const VERSION = "1.9.3";
 
 const TAB_KEYS = ["all", "toggles", "actions", "apps"];
 const SLOT_KEYS = ["q1", "q2", "q3", "q4", "q5"];
-const TOGGLE_IDS = new Set(["wifi", "bt", "dark", "lowpower", "flash", "rotate", "dnd", "silent", "airplane", "awake", "cellular", "hotspot", "nightshift"]);
+const TOGGLE_IDS = new Set(["wifi", "bt", "dark", "lowpower", "flash", "rotate", "dnd", "silent", "airplane", "awake", "hotspot", "nightshift"]);
 const ACTION_IDS = new Set(["killbg", "shot", "cc", "nc", "switcher", "lock", "spotlight", "siri", "power", "volup", "voldown", "briup", "bridown", "play", "next", "prev", "record", "scene_sleep", "scene_day"]);
 const APP_IDS = new Set(SLOT_KEYS);
 let currentTab = "all";
@@ -53,7 +53,7 @@ const I18N_EN = {
   spotlight: "Search", siri: "Siri", power: "Power",
   volup: "Vol +", voldown: "Vol -", briup: "Bri +", bridown: "Bri -",
   play: "Play/Pause", next: "Next", prev: "Prev",
-  cellular: "Cellular", hotspot: "Hotspot", nightshift: "Night Shift",
+  hotspot: "Hotspot", nightshift: "Night Shift",
   record: "Record", scene_sleep: "Sleep Scene", scene_day: "Day Scene",
   panelTitle: "Quick Panel", recentTitle: "Recent Apps",
   tab_all: "All", tab_toggles: "Toggles", tab_actions: "Actions", tab_apps: "Apps",
@@ -593,70 +593,6 @@ function loadBundleOnce(path) {
     return true;
   } catch (e) { return false; }
 }
-function cellularDetail() {
-  if (kept.cellularDetail) return kept.cellularDetail;
-  loadBundleOnce("/System/Library/PrivateFrameworks/Preferences.framework");
-  const c = cls("PSCellularDataSettingsDetail");
-  if (c) { try { kept.cellularDetail = c.new(); } catch (e) {} }
-  return kept.cellularDetail || null;
-}
-function cellularCache() {
-  if (kept.cellularCache) return kept.cellularCache;
-  loadBundleOnce("/System/Library/PrivateFrameworks/SettingsCellularUI.framework");
-  const c = cls("PSUICoreTelephonyDataCache");
-  if (c) { try { kept.cellularCache = c.new(); } catch (e) {} }
-  return kept.cellularCache || null;
-}
-function cellularVC() {
-  if (kept.cellularVC) return kept.cellularVC;
-  loadBundleOnce("/System/Library/ControlCenter/Bundles/ConnectivityModule.bundle");
-  const c = cls("CCUIConnectivityCellularDataViewController");
-  if (c) {
-    try {
-      kept.cellularVC = c.new();
-      if (kept.cellularVC && has(kept.cellularVC, "startObservingStateChanges")) send(kept.cellularVC, "startObservingStateChanges");
-    } catch (e) {}
-  }
-  return kept.cellularVC || null;
-}
-function isCellularOn() {
-  try {
-    const vc = cellularVC();
-    if (vc) {
-      if (has(vc, "_updateState")) send(vc, "_updateState");
-      if (has(vc, "enabled")) return !!send(vc, "enabled");
-      if (has(vc, "isEnabled")) return !!send(vc, "isEnabled");
-    }
-    const d = cellularDetail();
-    if (d && has(d, "enabled")) return !!send(d, "enabled");
-    const cache = cellularCache();
-    if (cache && has(cache, "isCellularDataEnabled")) return !!send(cache, "isCellularDataEnabled");
-  } catch (e) {}
-  return kept.cellular === undefined ? false : !!kept.cellular;
-}
-function toggleCellular() {
-  const target = !isCellularOn();
-  const vc = cellularVC();
-  if (vc && has(vc, "_toggleState")) {
-    send(vc, "_toggleState"); kept.cellular = target;
-    log(TAG, "蜂窝 route CCUIConnectivityCellularDataViewController ->", target); return;
-  }
-  let fired = false;
-  const d = cellularDetail();
-  if (d && has(d, "setEnabled:")) { send(d, "setEnabled:", target); fired = true; log(TAG, "蜂窝 route PSCellularDataSettingsDetail ->", target); }
-  const cache = cellularCache();
-  if (cache && has(cache, "setCellularDataEnabled:")) { send(cache, "setCellularDataEnabled:", target); fired = true; log(TAG, "蜂窝 route PSUICoreTelephonyDataCache ->", target); }
-  loadBundleOnce("/System/Library/PrivateFrameworks/Preferences.framework");
-  const rc = cls("RadiosPreferences");
-  if (rc) {
-    kept.radios = kept.radios || rc.new();
-    if (kept.radios && has(kept.radios, "setCellularDataEnabled:")) { send(kept.radios, "setCellularDataEnabled:", target); fired = true; log(TAG, "蜂窝 route RadiosPreferences ->", target); }
-  }
-  if (fired) { kept.cellular = target; return; }
-  log(TAG, "蜂窝数据接口不可用，打开设置页");
-  hidePanel();
-  after(0.08, () => openSettingsPage("MOBILE_DATA_SETTINGS_ID"));
-}
 function hotspotVC() {
   if (kept.hotspotVC) return kept.hotspotVC;
   loadBundleOnce("/System/Library/ControlCenter/Bundles/ConnectivityModule.bundle");
@@ -842,7 +778,6 @@ const REGISTRY = {
   bt:        { title: "蓝牙", icon: "dot.radiowaves.left.and.right", fn: toggleBT, active: isBTOn, keepOpen: true },
   silent:    { title: "静音", icon: "bell.slash.fill", fn: toggleSilent, active: isSilentOn, keepOpen: true },
   awake:     { title: "常亮", icon: "sun.max.trianglebadge.exclamationmark.fill", fn: toggleAwake, active: isAwakeOn, keepOpen: true },
-  cellular:  { title: "蜂窝", icon: "antenna.radiowaves.left.and.right", fn: toggleCellular, active: isCellularOn, keepOpen: true },
   hotspot:   { title: "热点", icon: "personalhotspot", fn: toggleHotspot, active: isHotspotOn, keepOpen: true },
   nightshift:{ title: "夜览", icon: "eye.fill", fn: toggleNightShift, active: isNightShiftOn, keepOpen: true },
 
@@ -881,7 +816,7 @@ const DEFAULT_ORDER = [
   "volup", "voldown", "briup", "bridown",
   "play", "next", "cc", "lock",
   "q1", "q2", "q3", "q4", "q5",
-  "cellular", "hotspot", "nightshift", "record", "scene_sleep", "scene_day",
+  "hotspot", "nightshift", "record", "scene_sleep", "scene_day",
 ];
 
 function getSavedSlot(slotId) {
@@ -2241,7 +2176,7 @@ hook(TARGET, ACTION, (self, orig, g) => {
       return;
     }
     const settingsPages = {
-      wifi: "WIFI", bt: "Bluetooth", cellular: "MOBILE_DATA_SETTINGS_ID",
+      wifi: "WIFI", bt: "Bluetooth",
       hotspot: "INTERNET_TETHERING", dnd: "DO_NOT_DISTURB", airplane: "AIRPLANE_MODE",
       dark: "DISPLAY", nightshift: "DISPLAY", lowpower: "BATTERY_USAGE",
       silent: "Sounds", rotate: "General",

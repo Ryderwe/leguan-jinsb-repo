@@ -1,11 +1,11 @@
 {
   "id": "com.leguan.jinsb.edgequickpanel",
   "name": "侧边全能效率面板 · EdgeQuickPanel",
-  "version": "1.9.2",
+  "version": "1.9.3",
   "author": "樂樂觀",
   "section": "08 效率与手势",
   "only": "bar",
-  "description": "v1.9.2 (DEV)：蜂窝改走控制中心 CCUIConnectivityCellularDataViewController（与已实测有效的热点同路线），兜底 PSCellularDataSettingsDetail/PSUICoreTelephonyDataCache/RadiosPreferences 全路齐发；热点/录屏/夜览已真机实测有效。含 v1.9.0 全部优化：横屏同步、电量/最近刷新、布局保滚动、面板限高可滚、自动隐藏可视化多选、收藏不限量、横滑与长按磁贴、睡眠/日常场景、清后台二次确认。",
+  "description": "v1.9.3 (DEV)：移除蜂窝开关（iOS 27 上多路私有接口均不可用）；热点/录屏/夜览已真机实测有效。含横屏同步、电量/最近刷新、布局保滚动、选App分批加载、面板限高可滚、自动隐藏可视化多选（+ 里 ⊘）、收藏不限量（+ 里 ★）、横滑与长按磁贴、睡眠/日常场景、清后台二次确认、开关乐观高亮。",
   "prefs": [
     { "kind": "note", "title": "── 语言 / Language ──" },
     { "key": "lang", "title": "界面语言 / Language", "kind": "choice", "options": ["Auto", "中文", "English"], "default": "Auto" },
@@ -57,7 +57,7 @@
     { "key": "tileHeight", "title": "按钮高度 / Tile Height", "kind": "slider", "min": 42, "max": 72, "step": 2, "default": 58 },
     { "key": "cornerRadius", "title": "面板圆角 / Corner Radius", "kind": "slider", "min": 14, "max": 34, "step": 2, "default": 24 },
     { "key": "customOrder", "title": "DIY 按钮顺序（逗号分隔 ID，留空用默认）", "kind": "text", "default": "" },
-    { "kind": "note", "title": "可用 ID：开关 dark/lowpower/flash/rotate/dnd/airplane/wifi/bt/silent/awake/cellular/hotspot/nightshift · 动作 killbg/shot/cc/nc/switcher/lock/spotlight/siri/power/volup/voldown/briup/bridown/play/next/prev/record/scene_sleep/scene_day · 自定义 q1/q2/q3/q4/q5" },
+    { "kind": "note", "title": "可用 ID：开关 dark/lowpower/flash/rotate/dnd/airplane/wifi/bt/silent/awake/hotspot/nightshift · 动作 killbg/shot/cc/nc/switcher/lock/spotlight/siri/power/volup/voldown/briup/bridown/play/next/prev/record/scene_sleep/scene_day · 自定义 q1/q2/q3/q4/q5" },
 
     { "kind": "note", "title": "── 5 个自定义入口 / Custom Shortcuts ──" },
     { "key": "q1Label", "title": "入口 q1 名称（留空自动用 App 名）", "kind": "text", "default": "设置" },

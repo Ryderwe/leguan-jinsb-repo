@@ -16,13 +16,13 @@
   {
    "id": "com.leguan.jinsb.edgequickpanel",
    "name": "侧边全能效率面板 · EdgeQuickPanel",
-   "version": "1.9.2",
+   "version": "1.9.3",
    "author": "樂樂觀",
-   "description": "v1.9.2 (DEV)：蜂窝改走控制中心 CCUIConnectivityCellularDataViewController（与已实测有效的热点同路线），兜底 PSCellularDataSettingsDetail/PSUICoreTelephonyDataCache/RadiosPreferences 全路齐发；热点/录屏/夜览已真机实测有效。含 v1.9.0 全部优化：横屏同步、电量/最近刷新、布局保滚动、面板限高可滚、自动隐藏可视化多选、收藏不限量、横滑与长按磁贴、睡眠/日常场景、清后台二次确认。",
+   "description": "v1.9.3 (DEV)：移除蜂窝开关（iOS 27 上多路私有接口均不可用）；热点/录屏/夜览已真机实测有效。含横屏同步、电量/最近刷新、布局保滚动、选App分批加载、面板限高可滚、自动隐藏可视化多选（+ 里 ⊘）、收藏不限量（+ 里 ★）、横滑与长按磁贴、睡眠/日常场景、清后台二次确认、开关乐观高亮。",
    "section": "08 效率与手势",
    "only": "bar",
-   "file": "packages/com.leguan.jinsb.edgequickpanel-1.9.2.json",
-   "sha256": "8528850600adada29ad090622f42bb4cba6820ebf38c7a5841492b3a0872df27"
+   "file": "packages/com.leguan.jinsb.edgequickpanel-1.9.3.json",
+   "sha256": "461b349285ad74fd6d6e0d86d78bf112ec925920e187c15db03de9595c6be13c"
   },
   {
    "id": "com.leguan.jinsb.notifshield",
