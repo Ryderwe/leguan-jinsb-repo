@@ -16,13 +16,13 @@
   {
    "id": "com.leguan.jinsb.edgequickpanel",
    "name": "侧边全能效率面板 · EdgeQuickPanel",
-   "version": "1.7.0",
+   "version": "1.7.1",
    "author": "樂樂觀",
-   "description": "v1.7.0 (DEV)：重磅新增面板内「可视化选 App 界面」！点顶部「+」直接浏览手机所有已装 App（真实图标 + 名字），一键绑定到 q1–q5 槽位，再也不用手动查 Bundle ID！完整保留 v1.6.5 纯净液态玻璃与全部功能。",
+   "description": "v1.7.1 (DEV)：移除「+」可视化选 App 界面的 120 个数量上限，完整显示手机全部已装 App（中文 + A–Z 全齐），并增大滚动浏览区高度。",
    "section": "08 效率与手势",
    "only": "bar",
-   "file": "packages/com.leguan.jinsb.edgequickpanel-1.7.0.json",
-   "sha256": "2e685c8c0c421c95287f10e42f66af572d33199da6b585be8c7d5204950e149c"
+   "file": "packages/com.leguan.jinsb.edgequickpanel-1.7.1.json",
+   "sha256": "caae7cc71e3f7b343ff2932e61b5e06437fa8161af46fe98f92d1d1919ed5705"
   },
   {
    "id": "com.leguan.jinsb.notifshield",

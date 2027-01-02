@@ -7,7 +7,7 @@
 // Zero ObjC blocks (uses SBFloatingDockController target/action + UIView beginAnimations).
 
 const TAG = "[EdgeQuickPanel]";
-const VERSION = "1.7.0";
+const VERSION = "1.7.1";
 
 const TAB_KEYS = ["all", "toggles", "actions", "apps"];
 const SLOT_KEYS = ["q1", "q2", "q3", "q4", "q5"];
@@ -877,9 +877,10 @@ function buildAppPickerUI(thTheme, pad, gap, radius) {
     .filter(a => a && a.id && !hiddenIds.includes(a.id))
     .slice()
     .sort((a, b) => String(a.name || a.id).localeCompare(String(b.name || b.id)));
-  const showList = pickerApps.slice(0, 120);
+  // Show ALL installed non-hidden apps (no 120 cap!)
+  const showList = pickerApps;
 
-  const viewH = Math.min(300, Math.max(180, H - 240));
+  const viewH = Math.min(360, Math.max(220, H - 220));
   const scroll = make("UIScrollView").initWithFrame_([pad, curY, panelW - pad * 2, viewH]);
   scroll.setShowsVerticalScrollIndicator_(true);
 
