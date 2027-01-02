@@ -16,13 +16,13 @@
   {
    "id": "com.leguan.jinsb.edgequickpanel",
    "name": "侧边全能效率面板 · EdgeQuickPanel",
-   "version": "1.6.5",
+   "version": "1.7.0",
    "author": "樂樂觀",
-   "description": "v1.6.5 (DEV)：去除深色模式纯黑染色，还原真 iOS 26/27 无染色 Liquid Glass 液态玻璃折射（ClearGlass 回归纯净 style 1）；玻璃染色滑块范围调整为 0%–60%（默认 0% 纯玻璃）。",
+   "description": "v1.7.0 (DEV)：重磅新增面板内「可视化选 App 界面」！点顶部「+」直接浏览手机所有已装 App（真实图标 + 名字），一键绑定到 q1–q5 槽位，再也不用手动查 Bundle ID！完整保留 v1.6.5 纯净液态玻璃与全部功能。",
    "section": "08 效率与手势",
    "only": "bar",
-   "file": "packages/com.leguan.jinsb.edgequickpanel-1.6.5.json",
-   "sha256": "fbcb86e2dd766b3a0c1858afbd01e24a8729b757f12ab9dd716ece3995a2a10d"
+   "file": "packages/com.leguan.jinsb.edgequickpanel-1.7.0.json",
+   "sha256": "2e685c8c0c421c95287f10e42f66af572d33199da6b585be8c7d5204950e149c"
   },
   {
    "id": "com.leguan.jinsb.notifshield",

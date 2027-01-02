@@ -7,14 +7,18 @@
 // Zero ObjC blocks (uses SBFloatingDockController target/action + UIView beginAnimations).
 
 const TAG = "[EdgeQuickPanel]";
-const VERSION = "1.6.5";
+const VERSION = "1.7.0";
 
 const TAB_KEYS = ["all", "toggles", "actions", "apps"];
+const SLOT_KEYS = ["q1", "q2", "q3", "q4", "q5"];
 const TOGGLE_IDS = new Set(["wifi", "bt", "dark", "lowpower", "flash", "rotate", "dnd", "silent", "airplane", "awake"]);
 const ACTION_IDS = new Set(["killbg", "shot", "cc", "nc", "switcher", "lock", "spotlight", "siri", "power", "volup", "voldown", "briup", "bridown", "play", "next", "prev"]);
-const APP_IDS = new Set(["q1", "q2", "q3", "q4", "q5"]);
+const APP_IDS = new Set(SLOT_KEYS);
 let currentTab = "all";
 let autoHidden = false;
+let pickerMode = false;
+let pickerSlot = "q1";
+let pickerApps = [];
 
 function isEn() {
   const opt = String(pref("lang") || "Auto").trim();
@@ -656,6 +660,29 @@ const DEFAULT_ORDER = [
   "q1", "q2", "q3", "q4", "q5",
 ];
 
+function getSavedSlot(slotId) {
+  if (!state) return null;
+  try {
+    const raw = state.objectForKey_("slot_" + slotId);
+    if (!raw) return null;
+    const obj = JSON.parse(String(raw));
+    if (obj && obj.id) return obj;
+  } catch (e) {}
+  return null;
+}
+
+function saveSlot(slotId, bundleId, name) {
+  if (!state) return;
+  try {
+    state.call("setObject:forKey:", JSON.stringify({ id: String(bundleId), name: String(name || bundleId) }), "slot_" + slotId);
+  } catch (e) {}
+}
+
+function clearSlot(slotId) {
+  if (!state) return;
+  try { state.call("removeObjectForKey:", "slot_" + slotId); } catch (e) {}
+}
+
 function resolveItemList() {
   const raw = String(pref("customOrder") || "").trim();
   const ids = raw
@@ -667,6 +694,18 @@ function resolveItemList() {
     const def = REGISTRY[id];
     if (!def) continue;
     if (def.custom) {
+      const saved = getSavedSlot(id);
+      if (saved) {
+        list.push({
+          id,
+          title: saved.name || saved.id,
+          icon: def.icon,
+          appImage: appIconFor(saved.id),
+          customBundleId: saved.id,
+          targetKey: def.targetKey,
+        });
+        continue;
+      }
       const target = String(pref(def.targetKey) || "").trim();
       const label = String(pref(def.labelKey) || "").trim();
       if (!target && !label) continue;
@@ -788,6 +827,98 @@ function filterByTab(items, useTabs) {
   return items;
 }
 
+function buildAppPickerUI(thTheme, pad, gap, radius) {
+  const accent = accentUIColor();
+  let curY = pad;
+
+  // Header: Back + Title + Clear slot
+  const backBtn = make("UIView").initWithFrame_([pad, curY - 1, 52, 22]);
+  backBtn.setBackgroundColor_(thTheme.tileBg);
+  backBtn.layer().setCornerRadius_(11);
+  backBtn.addSubview_(makeLabel(isEn() ? "‹ Back" : "‹ 返回", 11.5, 0.5, thTheme.fg, [0, 0, 52, 22]));
+  addGesture("UITapGestureRecognizer", "pickback", backBtn);
+  ui.content.addSubview_(backBtn);
+  ui.extraViews.push(backBtn);
+
+  const ttl = makeLabel(isEn() ? "Pick App" : "选择 App", 13, 0.6, thTheme.fg, [pad + 56, curY, panelW - pad * 2 - 112, 20]);
+  ui.content.addSubview_(ttl);
+  ui.extraViews.push(ttl);
+
+  const clrBtn = make("UIView").initWithFrame_([panelW - pad - 48, curY - 1, 48, 22]);
+  clrBtn.setBackgroundColor_(thTheme.tileBg);
+  clrBtn.layer().setCornerRadius_(11);
+  clrBtn.addSubview_(makeLabel(isEn() ? "Clear" : "清除", 11, 0.45, color("systemRedColor"), [0, 0, 48, 22]));
+  addGesture("UITapGestureRecognizer", "pickclr", clrBtn);
+  ui.content.addSubview_(clrBtn);
+  ui.extraViews.push(clrBtn);
+  curY += 30;
+
+  // Slot selector pills: q1 q2 q3 q4 q5
+  const sw = (panelW - pad * 2 - gap * 0.5 * 4) / 5;
+  for (let i = 0; i < SLOT_KEYS.length; i++) {
+    const sk = SLOT_KEYS[i];
+    const active = pickerSlot === sk;
+    const sv = make("UIView").initWithFrame_([pad + i * (sw + gap * 0.5), curY, sw, 26]);
+    sv.setBackgroundColor_(active ? accent : thTheme.tileBg);
+    sv.layer().setCornerRadius_(10);
+    const saved = getSavedSlot(sk);
+    const labelTxt = saved ? sk.toUpperCase() + "•" : sk.toUpperCase();
+    sv.addSubview_(makeLabel(labelTxt, 11, active ? 0.65 : 0.45, active ? color("whiteColor") : thTheme.fg, [0, 0, sw, 26]));
+    addGesture("UITapGestureRecognizer", "pickslot." + sk, sv);
+    ui.content.addSubview_(sv);
+    ui.extraViews.push(sv);
+  }
+  curY += 34;
+
+  // Scrollable 4-column grid of installed apps with real icons
+  readHiddenIds();
+  const rawList = ensureAppsLoaded() || [];
+  pickerApps = rawList
+    .filter(a => a && a.id && !hiddenIds.includes(a.id))
+    .slice()
+    .sort((a, b) => String(a.name || a.id).localeCompare(String(b.name || b.id)));
+  const showList = pickerApps.slice(0, 120);
+
+  const viewH = Math.min(300, Math.max(180, H - 240));
+  const scroll = make("UIScrollView").initWithFrame_([pad, curY, panelW - pad * 2, viewH]);
+  scroll.setShowsVerticalScrollIndicator_(true);
+
+  const cols = 4;
+  const cw = (panelW - pad * 2 - gap * (cols - 1)) / cols;
+  const ch = 64;
+  const rows = Math.ceil(showList.length / cols);
+  for (let i = 0; i < showList.length; i++) {
+    const app = showList[i];
+    const r = Math.floor(i / cols);
+    const c = i % cols;
+    const tile = make("UIView").initWithFrame_([c * (cw + gap), r * (ch + 6), cw, ch]);
+    tile.setBackgroundColor_(thTheme.tileBg);
+    tile.layer().setCornerRadius_(12);
+    const iconImg = appIconFor(app.id);
+    if (iconImg) {
+      const iv = make("UIImageView").initWithImage_(iconImg);
+      iv.setFrame_([(cw - 32) / 2, 7, 32, 32]);
+      iv.setClipsToBounds_(true);
+      iv.layer().setCornerRadius_(8);
+      iv.setContentMode_(1);
+      tile.addSubview_(iv);
+    }
+    const nm = String(app.name || app.id).slice(0, 8);
+    tile.addSubview_(makeLabel(nm, 9.5, 0.35, thTheme.fg, [2, 43, cw - 4, 15]));
+    addGesture("UITapGestureRecognizer", "pickapp." + i, tile);
+    scroll.addSubview_(tile);
+  }
+  const contentH = Math.max(viewH, rows * (ch + 6));
+  scroll.setContentSize_([panelW - pad * 2, contentH]);
+  ui.content.addSubview_(scroll);
+  ui.extraViews.push(scroll);
+
+  curY += viewH + pad;
+  panelH = curY;
+  ui.card.layer().setCornerRadius_(radius);
+  placePanel();
+}
+
 function buildPanelButtons() {
   clearPanelChrome();
 
@@ -819,6 +950,12 @@ function buildPanelButtons() {
   const th = iconOnly ? Math.min(rawTh, 46) : rawTh;
   const radius = clamp(Number(pref("cornerRadius")) || 24, 14, 34);
   const pad = 12, gap = 8;
+
+  if (pickerMode) {
+    buildAppPickerUI(thTheme, pad, gap, radius);
+    return;
+  }
+
   const rawTitle = String(pref("panelTitle") || "").trim();
   const titleText = rawTitle ? localizedCustomLabel(rawTitle) : "";
   const showBattery = pref("showBattery") !== false;
@@ -826,14 +963,25 @@ function buildPanelButtons() {
   const showSliders = pref("showSliders") !== false;
 
   let curY = pad;
-  // ---- Top Header: Title + Reset Btn + Live Battery ----
+  // ---- Top Header: Title + App Picker (+) + Reset Btn + Live Battery ----
   const showResetBtn = pref("showResetBtn") !== false;
-  if (titleText || showBattery || showResetBtn) {
-    const rightReserve = (showBattery ? 64 : 0) + (showResetBtn ? 28 : 0);
+  const showAppPicker = pref("showAppPicker") !== false;
+  if (titleText || showBattery || showResetBtn || showAppPicker) {
+    const rightReserve = (showBattery ? 64 : 0) + (showResetBtn ? 28 : 0) + (showAppPicker ? 28 : 0);
     if (titleText) {
       ui.titleLabel = makeLabel(titleText, 13, 0.55, thTheme.sub, [pad, curY - 1, panelW - pad * 2 - rightReserve, 18]);
-      ui.titleLabel.setTextAlignment_((showBattery || showResetBtn) ? 0 : 1);
+      ui.titleLabel.setTextAlignment_((showBattery || showResetBtn || showAppPicker) ? 0 : 1);
       ui.content.addSubview_(ui.titleLabel);
+    }
+    if (showAppPicker) {
+      const px = panelW - pad - (showBattery ? 62 : 0) - (showResetBtn ? 28 : 0) - 24;
+      const pb = make("UIView").initWithFrame_([px, curY - 2, 22, 20]);
+      pb.setBackgroundColor_(thTheme.tileBg);
+      pb.layer().setCornerRadius_(10);
+      pb.addSubview_(makeLabel("+", 13, 0.65, thTheme.fg, [0, -1, 22, 20]));
+      addGesture("UITapGestureRecognizer", "pickopen", pb);
+      ui.content.addSubview_(pb);
+      ui.extraViews.push(pb);
     }
     if (showResetBtn) {
       const rx = panelW - pad - (showBattery ? 62 : 0) - 24;
@@ -1113,6 +1261,7 @@ function showPanel() {
 function hidePanel() {
   if (!ui || !isOpen) return;
   isOpen = false;
+  pickerMode = false;
   ui.shade.setUserInteractionEnabled_(false);
   const d = animDuration("hide");
   if (d <= 0) {
@@ -1280,6 +1429,45 @@ hook(TARGET, ACTION, (self, orig, g) => {
     resetPanelState();
     return;
   }
+  if (kind === "pickopen") {
+    tick();
+    pickerMode = true;
+    buildPanelButtons();
+    return;
+  }
+  if (kind === "pickback") {
+    tick();
+    pickerMode = false;
+    buildPanelButtons();
+    return;
+  }
+  if (kind === "pickclr") {
+    tick();
+    clearSlot(pickerSlot);
+    pickerMode = false;
+    buildPanelButtons();
+    return;
+  }
+  if (kind.startsWith("pickslot.")) {
+    const sk = kind.slice(9);
+    if (SLOT_KEYS.includes(sk)) {
+      tick();
+      pickerSlot = sk;
+      buildPanelButtons();
+    }
+    return;
+  }
+  if (kind.startsWith("pickapp.")) {
+    const idx = Number(kind.slice(8));
+    const app = pickerApps[idx];
+    if (app && app.id) {
+      tick();
+      saveSlot(pickerSlot, app.id, app.name || app.id);
+      pickerMode = false;
+      buildPanelButtons();
+    }
+    return;
+  }
   if (kind === "shade") {
     hidePanel();
     return;
@@ -1332,6 +1520,9 @@ hook(TARGET, ACTION, (self, orig, g) => {
       if (entry.isRecent) {
         hidePanel();
         after(0.08, () => launchApp(entry.item.bundleId));
+      } else if (entry.item.customBundleId) {
+        hidePanel();
+        after(0.08, () => launchApp(entry.item.customBundleId));
       } else if (entry.item.targetKey) {
         hidePanel();
         after(0.08, () => openTarget(pref(entry.item.targetKey)));
