@@ -25,6 +25,16 @@
    "sha256": "461b349285ad74fd6d6e0d86d78bf112ec925920e187c15db03de9595c6be13c"
   },
   {
+   "id": "com.leguan.jinsb.islandhub",
+   "name": "灵动信息岛 · IslandHub",
+   "version": "1.0.0",
+   "author": "樂樂觀",
+   "description": "v1.0.0 (DEV)：点灵动岛展开液态玻璃信息卡——时间日期、电量、正在播放（封面/进度/切歌）、快捷开关、亮度音量、最近 App、存储与开机时长；岛上趴一只小猫宠物，会散步、听歌冒音符、充电冒闪电、深夜睡觉，点它冒爱心。岛有实时活动时不拦截点按，锁屏不展开，纯本地零联网。",
+   "section": "01 状态栏与灵动岛",
+   "file": "packages/com.leguan.jinsb.islandhub-1.0.0.json",
+   "sha256": "44890cc8815537f890cf7f292767c8195a77c4475d7c1f14e3a5a9256c5cb9bf"
+  },
+  {
    "id": "com.leguan.jinsb.notifshield",
    "name": "通知降噪与锁屏隐私盾 · NotifShield",
    "version": "1.1.0",
