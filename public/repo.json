@@ -3,6 +3,16 @@
  "description": "自用 iOS 27 jinsb 实用插件源：通知降噪 & 锁屏隐私盾、侧边悬浮全能效率面板、侧边栏音乐播放器。",
  "packages": [
   {
+   "id": "com.leguan.jinsb.codepop",
+   "name": "验证码速取 · CodePop",
+   "version": "1.0.0",
+   "author": "樂樂觀",
+   "description": "v1.0.0 (DEV)：通知里的验证码自动提取成大号玻璃胶囊，点一下复制、自动消失；带最近 5 条历史。纯本地零联网，只在点按时写入剪贴板、从不读取；锁屏默认不显示防偷窥。",
+   "section": "08 效率与手势",
+   "file": "packages/com.leguan.jinsb.codepop-1.0.0.json",
+   "sha256": "e83fbe4f94bf818093d2c18afb2daf455a3ed00c40a8d7f0a92fd33f61839b03"
+  },
+  {
    "id": "com.leguan.jinsb.edgemusic",
    "name": "侧边栏音乐播放器 · EdgeMusic",
    "version": "1.4.1",
@@ -23,6 +33,16 @@
    "only": "bar",
    "file": "packages/com.leguan.jinsb.edgequickpanel-1.9.3.json",
    "sha256": "461b349285ad74fd6d6e0d86d78bf112ec925920e187c15db03de9595c6be13c"
+  },
+  {
+   "id": "com.leguan.jinsb.focusguard",
+   "name": "专注结界 · FocusGuard",
+   "version": "1.0.0",
+   "author": "樂樂觀",
+   "description": "v1.0.0 (DEV)：番茄钟+分心 App 结界。点左下角小胶囊选时长、勾选要拦的 App（可视化多选不用填 Bundle ID），专注期间打开被拦 App 先过一层玻璃罩冷静倒计时；带今日专注统计。纯本地零联网。",
+   "section": "08 效率与手势",
+   "file": "packages/com.leguan.jinsb.focusguard-1.0.0.json",
+   "sha256": "2f270a273444335311eed68459bb288697b7fbb9137d921f27556ebfba2bd98f"
   },
   {
    "id": "com.leguan.jinsb.notifshield",
