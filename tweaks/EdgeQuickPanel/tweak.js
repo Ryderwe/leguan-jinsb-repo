@@ -1,4 +1,4 @@
-// EdgeQuickPanel v1.2.0 for jinsb (iOS 27)
+// EdgeQuickPanel v1.9.3 for jinsb (iOS 27)
 // DIY frosted-glass edge handle & quick control panel in SpringBoard.
 // Features: custom grid layout (columns/width/tileHeight/radius/accent/order),
 // live toggle highlight state, 26+ built-in actions, direct Shortcuts runner (`shortcut:Name`),
@@ -7,12 +7,12 @@
 // Zero ObjC blocks (uses SBFloatingDockController target/action + UIView beginAnimations).
 
 const TAG = "[EdgeQuickPanel]";
-const VERSION = "1.8.0";
+const VERSION = "1.9.3";
 
 const TAB_KEYS = ["all", "toggles", "actions", "apps"];
 const SLOT_KEYS = ["q1", "q2", "q3", "q4", "q5"];
-const TOGGLE_IDS = new Set(["wifi", "bt", "dark", "lowpower", "flash", "rotate", "dnd", "silent", "airplane", "awake"]);
-const ACTION_IDS = new Set(["killbg", "shot", "cc", "nc", "switcher", "lock", "spotlight", "siri", "power", "volup", "voldown", "briup", "bridown", "play", "next", "prev"]);
+const TOGGLE_IDS = new Set(["wifi", "bt", "dark", "lowpower", "flash", "rotate", "dnd", "silent", "airplane", "awake", "hotspot", "nightshift"]);
+const ACTION_IDS = new Set(["killbg", "shot", "cc", "nc", "switcher", "lock", "spotlight", "siri", "power", "volup", "voldown", "briup", "bridown", "play", "next", "prev", "record", "scene_sleep", "scene_day"]);
 const APP_IDS = new Set(SLOT_KEYS);
 let currentTab = "all";
 let autoHidden = false;
@@ -23,6 +23,13 @@ let pickerSlot = "q1";
 let pickerApps = [];
 let panelBuilt = false;
 let tapGR = null, dtapGR = null;
+let pickerTiles = [];
+let pickerBuildGen = 0;
+let pickerScrollY = 0, layoutScrollY = 0;
+let favCache = null, autoHideCache = null;
+let killArmedUntil = 0;
+let suppressTapIdx = -1, suppressTapUntil = 0;
+let swipeOpened = false;
 
 function isEn() {
   const opt = String(pref("lang") || "Auto").trim();
@@ -46,6 +53,8 @@ const I18N_EN = {
   spotlight: "Search", siri: "Siri", power: "Power",
   volup: "Vol +", voldown: "Vol -", briup: "Bri +", bridown: "Bri -",
   play: "Play/Pause", next: "Next", prev: "Prev",
+  hotspot: "Hotspot", nightshift: "Night Shift",
+  record: "Record", scene_sleep: "Sleep Scene", scene_day: "Day Scene",
   panelTitle: "Quick Panel", recentTitle: "Recent Apps",
   tab_all: "All", tab_toggles: "Toggles", tab_actions: "Actions", tab_apps: "Apps",
   q1: "Settings", q2: "Camera", q3: "Shortcuts", q4: "Shortcut 4", q5: "App 5",
@@ -490,10 +499,11 @@ function toggleDarkMode() {
 }
 const isDark = () => { try { return cls("UIScreen").mainScreen().traitCollection().userInterfaceStyle() === 2; } catch (e) { return false; } };
 
-function toggleLowPower() {
+function setLowPower(on) {
   const p = shared("_PMLowPowerMode");
-  if (p) send(p, "setPowerMode:fromSource:", p.getPowerMode() ? 0 : 1, "Settings");
+  if (p) send(p, "setPowerMode:fromSource:", on ? 1 : 0, "Settings");
 }
+function toggleLowPower() { setLowPower(!isLowPower()); }
 const isLowPower = () => { try { const p = shared("_PMLowPowerMode"); return !!(p && p.getPowerMode()); } catch (e) { return false; } };
 
 function toggleFlashlight() {
@@ -521,17 +531,17 @@ function getDNDService() {
   if (!c) return null;
   return kept.dnd = kept.dnd || c.call("serviceForClientIdentifier:", "com.apple.donotdisturb.control-center.module");
 }
-function toggleDND() {
+function setDND(on) {
   const dnd = getDNDService(), details = cls("DNDModeAssertionDetails");
   if (!dnd || !details) return;
-  if (send(dnd, "activeModeAssertionWithError:", 0)) {
-    send(dnd, "invalidateAllActiveModeAssertionsWithError:", 0);
-    return;
-  }
+  const active = !!send(dnd, "activeModeAssertionWithError:", 0);
+  if (on === active) return;
+  if (!on) { send(dnd, "invalidateAllActiveModeAssertionsWithError:", 0); return; }
   const d = send(details, "userRequestedAssertionDetailsWithIdentifier:modeIdentifier:lifetime:",
     "com.apple.control-center.manual-toggle", "com.apple.donotdisturb.mode.default", null);
   send(dnd, "takeModeAssertionWithDetails:error:", d, 0);
 }
+function toggleDND() { setDND(!isDNDOn()); }
 const isDNDOn = () => { try { const d = getDNDService(); return !!(d && send(d, "activeModeAssertionWithError:", 0)); } catch (e) { return false; } };
 
 function toggleAirplane() {
@@ -552,12 +562,13 @@ function toggleBT() {
 }
 const isBTOn = () => { try { const b = shared("BluetoothManager"); return !!(b && b.enabled()); } catch (e) { return false; } };
 
-function toggleSilent() {
+function setSilent(on) {
   const ringer = send(sb(), "ringerControl");
   if (!ringer) return;
-  const muted = !!Number(send(ringer, "valueForKey:", "_ringerMuted"));
-  send(ringer, "setRingerMuted:withFeedback:reason:clientType:", !muted, true, "EdgeQuickPanel", 1);
+  if (!!Number(send(ringer, "valueForKey:", "_ringerMuted")) === on) return;
+  send(ringer, "setRingerMuted:withFeedback:reason:clientType:", on, true, "EdgeQuickPanel", 1);
 }
+function toggleSilent() { setSilent(!isSilentOn()); }
 const isSilentOn = () => { try { const r = send(sb(), "ringerControl"); return !!(r && Number(send(r, "valueForKey:", "_ringerMuted"))); } catch (e) { return false; } };
 
 function toggleAwake() {
@@ -571,6 +582,144 @@ function toggleAwake() {
   if (kept.awake) whenGone(kept.awake, "invalidate", 0);
 }
 const isAwakeOn = () => !!kept.awake;
+
+function loadBundleOnce(path) {
+  kept.loadedBundles = kept.loadedBundles || {};
+  if (kept.loadedBundles[path]) return true;
+  try {
+    const b = cls("NSBundle").call("bundleWithPath:", path);
+    if (b && has(b, "load")) send(b, "load");
+    kept.loadedBundles[path] = true;
+    return true;
+  } catch (e) { return false; }
+}
+function hotspotVC() {
+  if (kept.hotspotVC) return kept.hotspotVC;
+  loadBundleOnce("/System/Library/ControlCenter/Bundles/ConnectivityModule.bundle");
+  const c = cls("CCUIConnectivityHotspotViewController");
+  if (c) { try { kept.hotspotVC = c.new(); } catch (e) {} }
+  return kept.hotspotVC || null;
+}
+function isHotspotOn() {
+  try {
+    const vc = hotspotVC();
+    if (vc && has(vc, "isDiscoverable")) return !!send(vc, "isDiscoverable");
+    if (vc && has(vc, "discoverable")) return !!send(vc, "discoverable");
+  } catch (e) {}
+  return !!kept.hotspot;
+}
+function toggleHotspot() {
+  const target = !isHotspotOn();
+  const vc = hotspotVC();
+  if (vc && has(vc, "_toggleState")) {
+    send(vc, "_toggleState"); kept.hotspot = target;
+    log(TAG, "热点 route CCUIConnectivityHotspotViewController ->", target); return;
+  }
+  loadBundleOnce("/System/Library/PreferenceBundles/WirelessModemSettings.bundle");
+  const mm = cls("MISManager");
+  const mgr = mm && has(mm, "sharedManager") ? send(mm, "sharedManager") : null;
+  if (mgr && has(mgr, "setState:")) {
+    send(mgr, "setState:", target ? 1023 : 1022); kept.hotspot = target;
+    log(TAG, "热点 route MISManager ->", target); return;
+  }
+  const w = shared("SBWiFiManager");
+  if (w && has(w, "setTetheringEnabled:")) {
+    send(w, "setTetheringEnabled:", target); kept.hotspot = target;
+    log(TAG, "热点 route SBWiFiManager ->", target); return;
+  }
+  log(TAG, "个人热点接口不可用，打开设置页");
+  hidePanel();
+  after(0.08, () => openSettingsPage("INTERNET_TETHERING"));
+}
+function isNightShiftOn() { return !!kept.nightshift; }
+function toggleNightShift() {
+  const target = !kept.nightshift;
+  const c = cls("CBBlueLightClient");
+  if (c) {
+    kept.blueLight = kept.blueLight || c.new();
+    if (kept.blueLight && has(kept.blueLight, "setEnabled:")) { send(kept.blueLight, "setEnabled:", target); kept.nightshift = target; return; }
+  }
+  const a = cls("CBAdaptationClient");
+  if (a) {
+    kept.adaptation = kept.adaptation || a.new();
+    if (kept.adaptation && has(kept.adaptation, "setEnabled:")) { send(kept.adaptation, "setEnabled:", target); kept.nightshift = target; return; }
+  }
+  log(TAG, "夜览接口不可用");
+}
+function screenRecorder() {
+  loadBundleOnce("/System/Library/Frameworks/ReplayKit.framework");
+  const c = cls("RPScreenRecorder");
+  if (c && has(c, "sharedRecorder")) return send(c, "sharedRecorder");
+  return null;
+}
+function isRecordingOn() {
+  try {
+    const r = screenRecorder();
+    if (r && has(r, "isRecording")) return !!send(r, "isRecording");
+    if (r && has(r, "recording")) return !!send(r, "recording");
+  } catch (e) {}
+  return !!kept.record;
+}
+function toggleScreenRecord() {
+  const target = !isRecordingOn();
+  loadBundleOnce("/System/Library/ControlCenter/Bundles/ReplayKitModule.bundle");
+  for (const name of ["CCUIRecordScreenShortcut", "RPControlCenterModule"]) {
+    const c = cls(name);
+    if (!c) continue;
+    kept.recordShortcut = kept.recordShortcut || c.new();
+    const sc = kept.recordShortcut;
+    if (sc && has(sc, "_toggleState")) {
+      send(sc, "_toggleState"); kept.record = target;
+      log(TAG, "录屏 route", name, "->", target); return;
+    }
+    if (sc && target && has(sc, "_startRecording")) { send(sc, "_startRecording"); kept.record = true; log(TAG, "录屏 route", name, "_startRecording"); return; }
+    if (sc && !target && has(sc, "_stopRecording")) { send(sc, "_stopRecording"); kept.record = false; log(TAG, "录屏 route", name, "_stopRecording"); return; }
+  }
+  const cc = cls("RPControlCenterClient");
+  const client = cc && has(cc, "sharedInstance") ? send(cc, "sharedInstance") : null;
+  if (client && target && has(client, "startRecordingWithHandler:")) {
+    send(client, "startRecordingWithHandler:", null); kept.record = true;
+    log(TAG, "录屏 route RPControlCenterClient start"); return;
+  }
+  if (client && !target && has(client, "stopCurrentSession:")) {
+    send(client, "stopCurrentSession:", null); kept.record = false;
+    log(TAG, "录屏 route RPControlCenterClient stop"); return;
+  }
+  const r = screenRecorder();
+  if (r && target && has(r, "startRecordingWithHandler:")) {
+    send(r, "startRecordingWithHandler:", null); kept.record = true;
+    log(TAG, "录屏 route RPScreenRecorder start"); return;
+  }
+  if (r && !target && has(r, "stopRecordingAndSaveToCameraRoll:")) {
+    send(r, "stopRecordingAndSaveToCameraRoll:", true); kept.record = false;
+    log(TAG, "录屏 route RPScreenRecorder stop"); return;
+  }
+  log(TAG, "屏幕录制接口不可用，打开控制中心");
+  openControlCenter();
+}
+function runSleepScene() {
+  setDND(true); setLowPower(true); setSilent(true); setBrightnessLevel(0.15);
+  log(TAG, "睡眠场景已开启");
+}
+function runDayScene() {
+  setDND(false); setLowPower(false); setSilent(false); setBrightnessLevel(0.6);
+  log(TAG, "日常场景已恢复");
+}
+function openSettingsPage(page) {
+  try {
+    const url = cls("NSURL").call("URLWithString:", "prefs:root=" + page);
+    if (url) send(sb(), "openURL:options:completionHandler:", url, {}, null);
+  } catch (e) {}
+}
+function cycleFlashlightLevel() {
+  const light = shared("SBUIFlashlightController");
+  if (!has(light, "setLevel:")) return;
+  const cur = Number(light.level()) || 0;
+  const next = cur >= 4 ? 0 : cur + 1;
+  if (next === 0) { light.call("setLevel:", 0); send(light, "coolDown"); }
+  else { send(light, "warmUp"); light.call("setLevel:", next); }
+  log(TAG, "手电筒档位:", next);
+}
 
 function stepVolume(up) { send(send(sb(), "volumeControl"), "changeVolumeByDelta:", (up ? 1 : -1) / 16); }
 function stepBrightness(step) {
@@ -629,6 +778,8 @@ const REGISTRY = {
   bt:        { title: "蓝牙", icon: "dot.radiowaves.left.and.right", fn: toggleBT, active: isBTOn, keepOpen: true },
   silent:    { title: "静音", icon: "bell.slash.fill", fn: toggleSilent, active: isSilentOn, keepOpen: true },
   awake:     { title: "常亮", icon: "sun.max.trianglebadge.exclamationmark.fill", fn: toggleAwake, active: isAwakeOn, keepOpen: true },
+  hotspot:   { title: "热点", icon: "personalhotspot", fn: toggleHotspot, active: isHotspotOn, keepOpen: true },
+  nightshift:{ title: "夜览", icon: "eye.fill", fn: toggleNightShift, active: isNightShiftOn, keepOpen: true },
 
   killbg:    { title: "清后台", icon: "xmark.square.fill", fn: closeBackgroundApps },
   shot:      { title: "截屏", icon: "camera.viewfinder", fn: () => after(0.28, () => send(sb(), "takeScreenshot")) },
@@ -647,6 +798,9 @@ const REGISTRY = {
   play:      { title: "播/停", icon: "playpause.fill", fn: () => send(shared("SBMediaController"), "togglePlayPauseForEventSource:", 0), keepOpen: true },
   next:      { title: "下一曲", icon: "forward.fill", fn: () => send(shared("SBMediaController"), "changeTrack:eventSource:", 1, 0), keepOpen: true },
   prev:      { title: "上一曲", icon: "backward.fill", fn: () => send(shared("SBMediaController"), "changeTrack:eventSource:", -1, 0), keepOpen: true },
+  record:    { title: "录屏", icon: "record.circle", fn: toggleScreenRecord, active: isRecordingOn },
+  scene_sleep:{ title: "睡眠场景", icon: "bed.double.fill", fn: runSleepScene, keepOpen: true },
+  scene_day: { title: "日常场景", icon: "sunrise.fill", fn: runDayScene, keepOpen: true },
 
   q1: { custom: true, labelKey: "q1Label", targetKey: "q1Target", fallback: "设置", icon: "gearshape.fill" },
   q2: { custom: true, labelKey: "q2Label", targetKey: "q2Target", fallback: "相机", icon: "camera.fill" },
@@ -662,6 +816,7 @@ const DEFAULT_ORDER = [
   "volup", "voldown", "briup", "bridown",
   "play", "next", "cc", "lock",
   "q1", "q2", "q3", "q4", "q5",
+  "hotspot", "nightshift", "record", "scene_sleep", "scene_day",
 ];
 
 function getSavedSlot(slotId) {
@@ -685,6 +840,39 @@ function saveSlot(slotId, bundleId, name) {
 function clearSlot(slotId) {
   if (!state) return;
   try { state.call("removeObjectForKey:", "slot_" + slotId); } catch (e) {}
+}
+
+function loadAppList(key) {
+  if (!state) return [];
+  try {
+    const raw = state.objectForKey_(key);
+    if (!raw) return [];
+    const arr = JSON.parse(String(raw));
+    if (!Array.isArray(arr)) return [];
+    return arr.filter(a => a && a.id).map(a => ({ id: String(a.id), name: String(a.name || a.id) }));
+  } catch (e) { return []; }
+}
+function saveAppList(key, arr) {
+  if (!state) return;
+  try { state.call("setObject:forKey:", JSON.stringify(arr), key); } catch (e) {}
+}
+function getFavApps() { if (!favCache) favCache = loadAppList("favApps"); return favCache; }
+function saveFavApps(arr) { favCache = arr; saveAppList("favApps", arr); }
+function isFavApp(id) { return getFavApps().some(a => a.id === id); }
+function toggleFavApp(app) {
+  const list = getFavApps().slice();
+  const i = list.findIndex(a => a.id === app.id);
+  if (i >= 0) { list.splice(i, 1); saveFavApps(list); return false; }
+  list.push({ id: app.id, name: app.name || app.id }); saveFavApps(list); return true;
+}
+function getAutoHideApps() { if (!autoHideCache) autoHideCache = loadAppList("autoHideApps"); return autoHideCache; }
+function saveAutoHideApps(arr) { autoHideCache = arr; saveAppList("autoHideApps", arr); }
+function isAutoHiddenId(id) { return getAutoHideApps().some(a => a.id === id); }
+function toggleAutoHideApp(app) {
+  const list = getAutoHideApps().slice();
+  const i = list.findIndex(a => a.id === app.id);
+  if (i >= 0) { list.splice(i, 1); saveAutoHideApps(list); return false; }
+  list.push({ id: app.id, name: app.name || app.id }); saveAutoHideApps(list); return true;
 }
 
 function getAllRegistryIds() {
@@ -795,6 +983,11 @@ function resolveItemList() {
       list.push({ id, ...def, title: labelForDef(id, def) });
     }
   }
+  if (pref("showFavorites") !== false) {
+    for (const fav of getFavApps()) {
+      list.push({ id: "fav." + fav.id, title: fav.name, icon: "star.fill", appImage: appIconFor(fav.id), customBundleId: fav.id, isFav: true });
+    }
+  }
   return list.length ? list : DEFAULT_ORDER.filter(id => !REGISTRY[id].custom).map(id => ({ id, ...REGISTRY[id], title: labelForDef(id, REGISTRY[id]) }));
 }
 
@@ -804,6 +997,7 @@ function makeLabel(text, size, weight, tint, frame) {
   l.setFont_(cls("UIFont").call("systemFontOfSize:weight:", size, weight));
   l.setTextColor_(tint);
   l.setTextAlignment_(1);
+  try { send(l, "setAdjustsFontSizeToFitWidth:", true); send(l, "setMinimumScaleFactor:", 0.7); } catch (e) {}
   return l;
 }
 
@@ -828,6 +1022,33 @@ function refreshActiveColors() {
   }
 }
 
+function refreshBatteryLabel() {
+  if (!ui || !ui.batteryLabel) return;
+  try {
+    const bat = readBattery();
+    const th = themeColors();
+    ui.batteryLabel.setText_((bat.charging ? "⚡" : "") + (bat.pct >= 0 ? bat.pct + "%" : "--%"));
+    ui.batteryLabel.setTextColor_(bat.charging ? color("systemGreenColor") : (bat.pct >= 0 && bat.pct <= 20 ? color("systemRedColor") : th.sub));
+  } catch (e) {}
+}
+function refreshRecentsOnOpen() {
+  if (pref("showRecents") === false) return true;
+  const current = buttons.filter(b => b.isRecent);
+  if (!current.length) return true;
+  const limit = clamp(Number(pref("recentCount")) || 4, 3, 6);
+  const recents = getRecentApps(limit);
+  if (recents.length !== current.length) return false;
+  for (let i = 0; i < recents.length; i++) {
+    const b = current[i], a = recents[i];
+    b.item = { bundleId: a.id, name: a.name };
+    if (b.nameLabel) b.nameLabel.setText_(a.name);
+    const img = appIconFor(a.id);
+    if (img && b.imgView) b.imgView.setImage_(img);
+    else if (img && !b.imgView) return false;
+  }
+  return true;
+}
+
 function updateSliderVisual(kind, ratio) {
   const r = clamp(ratio, 0, 1);
   const pctText = Math.round(r * 100) + "%";
@@ -843,15 +1064,17 @@ function updateSliderVisual(kind, ratio) {
 }
 
 function isCurrentAppAutoHidden() {
-  if (!pref("enableAutoHide")) return false;
-  const raw = String(pref("hideApps") || "").trim();
-  if (!raw) return false;
-  const list = raw.split(/[,，\n;；]+/).map(s => s.trim().toLowerCase()).filter(Boolean);
-  if (!list.length) return false;
   try {
     const front = send(sb(), "_accessibilityFrontMostApplication");
     if (!front) return false;
-    const bid = String(send(front, "bundleIdentifier") || "").toLowerCase();
+    const bidRaw = String(send(front, "bundleIdentifier") || "");
+    if (bidRaw && isAutoHiddenId(bidRaw)) return true;
+    if (!pref("enableAutoHide")) return false;
+    const raw = String(pref("hideApps") || "").trim();
+    if (!raw) return false;
+    const list = raw.split(/[,，\n;；]+/).map(s => s.trim().toLowerCase()).filter(Boolean);
+    if (!list.length) return false;
+    const bid = bidRaw.toLowerCase();
     const dname = String(send(front, "displayName") || "").toLowerCase();
     return list.some(x => (bid && (bid === x || bid.includes(x))) || (dname && dname.includes(x)));
   } catch (e) {
@@ -887,21 +1110,61 @@ function clearPanelChrome() {
   if (ui.recentTitle) { ui.recentTitle.removeFromSuperview(); ui.recentTitle = null; }
   ui.briTrack = null; ui.briFill = null; ui.briPct = null;
   ui.volTrack = null; ui.volFill = null; ui.volPct = null;
+  ui.batteryLabel = null; ui.slotPills = null;
+  ui.pickerTitle = null; ui.pickerClearLabel = null;
+  ui.activeScroll = null; ui.activeScrollKind = null;
 }
 
 function filterByTab(items, useTabs) {
   if (!useTabs || currentTab === "all") return items;
   if (currentTab === "toggles") return items.filter(it => TOGGLE_IDS.has(it.id));
   if (currentTab === "actions") return items.filter(it => ACTION_IDS.has(it.id));
-  if (currentTab === "apps") return items.filter(it => APP_IDS.has(it.id));
+  if (currentTab === "apps") return items.filter(it => APP_IDS.has(it.id) || it.isFav);
   return items;
+}
+
+function pickerModeTitle() {
+  if (pickerSlot === "fav") return isEn() ? "Favorites (tap to add/remove)" : "收藏 App（点选添加/取消）";
+  if (pickerSlot === "hide") return isEn() ? "Auto-Hide Apps (tap to toggle)" : "自动隐藏名单（点选开关）";
+  return isEn() ? "Pick App" : "选择 App";
+}
+function pickerSelected(app) {
+  if (!app) return false;
+  if (pickerSlot === "fav") return isFavApp(app.id);
+  if (pickerSlot === "hide") return isAutoHiddenId(app.id);
+  const saved = getSavedSlot(pickerSlot);
+  return !!(saved && saved.id === app.id);
+}
+function refreshPickerPills() {
+  if (!ui || !ui.slotPills) return;
+  const accent = accentUIColor();
+  const th = themeColors();
+  for (const pill of ui.slotPills) {
+    const active = pickerSlot === pill.sk;
+    pill.view.setBackgroundColor_(active ? accent : th.tileBg);
+    let txt = pill.baseLabel;
+    if (SLOT_KEYS.includes(pill.sk)) { if (getSavedSlot(pill.sk)) txt += "•"; }
+    else if (pill.sk === "fav") { const n = getFavApps().length; if (n) txt += n; }
+    else if (pill.sk === "hide") { const n = getAutoHideApps().length; if (n) txt += n; }
+    pill.label.setText_(txt);
+    pill.label.setTextColor_(active ? color("whiteColor") : th.fg);
+  }
+  if (ui.pickerTitle) ui.pickerTitle.setText_(pickerModeTitle());
+  if (ui.pickerClearLabel) ui.pickerClearLabel.setText_(
+    (pickerSlot === "fav" || pickerSlot === "hide") ? (isEn() ? "Clear All" : "清空") : (isEn() ? "Clear" : "清除"));
+}
+function refreshPickerBadges() {
+  for (let i = 0; i < pickerTiles.length; i++) {
+    const t = pickerTiles[i];
+    if (t && t.badge) t.badge.setHidden_(!pickerSelected(pickerApps[i]));
+  }
 }
 
 function buildAppPickerUI(thTheme, pad, gap, radius) {
   const accent = accentUIColor();
   let curY = pad;
 
-  // Header: Back + Title + Clear slot
+  // Header: Back + Title + Clear
   const backBtn = make("UIView").initWithFrame_([pad, curY - 1, 52, 22]);
   backBtn.setBackgroundColor_(thTheme.tileBg);
   backBtn.layer().setCornerRadius_(11);
@@ -910,55 +1173,64 @@ function buildAppPickerUI(thTheme, pad, gap, radius) {
   ui.content.addSubview_(backBtn);
   ui.extraViews.push(backBtn);
 
-  const ttl = makeLabel(isEn() ? "Pick App" : "选择 App", 13, 0.6, thTheme.fg, [pad + 56, curY, panelW - pad * 2 - 112, 20]);
+  const ttl = makeLabel(pickerModeTitle(), 12, 0.6, thTheme.fg, [pad + 56, curY, panelW - pad * 2 - 112, 20]);
   ui.content.addSubview_(ttl);
   ui.extraViews.push(ttl);
+  ui.pickerTitle = ttl;
 
   const clrBtn = make("UIView").initWithFrame_([panelW - pad - 48, curY - 1, 48, 22]);
   clrBtn.setBackgroundColor_(thTheme.tileBg);
   clrBtn.layer().setCornerRadius_(11);
-  clrBtn.addSubview_(makeLabel(isEn() ? "Clear" : "清除", 11, 0.45, color("systemRedColor"), [0, 0, 48, 22]));
+  const clrLbl = makeLabel(isEn() ? "Clear" : "清除", 11, 0.45, color("systemRedColor"), [0, 0, 48, 22]);
+  clrBtn.addSubview_(clrLbl);
+  ui.pickerClearLabel = clrLbl;
   addGesture("UITapGestureRecognizer", "pickclr", clrBtn);
   ui.content.addSubview_(clrBtn);
   ui.extraViews.push(clrBtn);
   curY += 30;
 
-  // Slot selector pills: q1 q2 q3 q4 q5
-  const sw = (panelW - pad * 2 - gap * 0.5 * 4) / 5;
-  for (let i = 0; i < SLOT_KEYS.length; i++) {
-    const sk = SLOT_KEYS[i];
-    const active = pickerSlot === sk;
+  // Mode pills: q1..q5 slots + favorites (★) + auto-hide list (⊘), switched in place
+  const modes = SLOT_KEYS.concat(["fav", "hide"]);
+  const baseLabels = { fav: "★", hide: "⊘" };
+  const sw = (panelW - pad * 2 - gap * 0.5 * (modes.length - 1)) / modes.length;
+  ui.slotPills = [];
+  for (let i = 0; i < modes.length; i++) {
+    const sk = modes[i];
     const sv = make("UIView").initWithFrame_([pad + i * (sw + gap * 0.5), curY, sw, 26]);
-    sv.setBackgroundColor_(active ? accent : thTheme.tileBg);
     sv.layer().setCornerRadius_(10);
-    const saved = getSavedSlot(sk);
-    const labelTxt = saved ? sk.toUpperCase() + "•" : sk.toUpperCase();
-    sv.addSubview_(makeLabel(labelTxt, 11, active ? 0.65 : 0.45, active ? color("whiteColor") : thTheme.fg, [0, 0, sw, 26]));
+    const baseLabel = baseLabels[sk] || sk.toUpperCase();
+    const lbl = makeLabel(baseLabel, 11, 0.55, thTheme.fg, [0, 0, sw, 26]);
+    sv.addSubview_(lbl);
     addGesture("UITapGestureRecognizer", "pickslot." + sk, sv);
     ui.content.addSubview_(sv);
     ui.extraViews.push(sv);
+    ui.slotPills.push({ sk, view: sv, label: lbl, baseLabel });
   }
+  refreshPickerPills();
   curY += 34;
 
-  // Scrollable 4-column grid of installed apps with real icons
+  // Scrollable 4-column grid of installed apps, tiles built in batches
   readHiddenIds();
   const rawList = ensureAppsLoaded() || [];
   pickerApps = rawList
     .filter(a => a && a.id && !hiddenIds.includes(a.id))
     .slice()
     .sort((a, b) => String(a.name || a.id).localeCompare(String(b.name || b.id)));
-  // Show ALL installed non-hidden apps (no 120 cap!)
   const showList = pickerApps;
 
   const viewH = Math.min(360, Math.max(220, H - 220));
   const scroll = make("UIScrollView").initWithFrame_([pad, curY, panelW - pad * 2, viewH]);
   scroll.setShowsVerticalScrollIndicator_(true);
+  try { send(scroll, "setDelaysContentTouches:", false); } catch (e) {}
+  ui.activeScroll = scroll;
+  ui.activeScrollKind = "picker";
 
   const cols = 4;
   const cw = (panelW - pad * 2 - gap * (cols - 1)) / cols;
   const ch = 64;
   const rows = Math.ceil(showList.length / cols);
-  for (let i = 0; i < showList.length; i++) {
+  pickerTiles = new Array(showList.length);
+  const buildTile = (i) => {
     const app = showList[i];
     const r = Math.floor(i / cols);
     const c = i % cols;
@@ -976,13 +1248,35 @@ function buildAppPickerUI(thTheme, pad, gap, radius) {
     }
     const nm = String(app.name || app.id).slice(0, 8);
     tile.addSubview_(makeLabel(nm, 9.5, 0.35, thTheme.fg, [2, 43, cw - 4, 15]));
+    const badge = make("UIView").initWithFrame_([cw - 20, 4, 16, 16]);
+    badge.setBackgroundColor_(accent);
+    badge.layer().setCornerRadius_(8);
+    badge.addSubview_(makeLabel("✓", 10, 0.7, color("whiteColor"), [0, 0, 16, 16]));
+    badge.setHidden_(!pickerSelected(app));
+    tile.addSubview_(badge);
     addGesture("UITapGestureRecognizer", "pickapp." + i, tile);
     scroll.addSubview_(tile);
+    pickerTiles[i] = { tile, badge };
+  };
+  const gen = ++pickerBuildGen;
+  const firstBatch = Math.min(showList.length, 48);
+  for (let i = 0; i < firstBatch; i++) buildTile(i);
+  if (showList.length > firstBatch) {
+    const step = (start) => {
+      if (gen !== pickerBuildGen || !pickerMode) return;
+      const end = Math.min(showList.length, start + 48);
+      for (let i = start; i < end; i++) buildTile(i);
+      if (end < showList.length) after(0.02, () => step(end));
+    };
+    after(0.02, () => step(firstBatch));
   }
   const contentH = Math.max(viewH, rows * (ch + 6));
   scroll.setContentSize_([panelW - pad * 2, contentH]);
   ui.content.addSubview_(scroll);
   ui.extraViews.push(scroll);
+  if (pickerScrollY > 0) {
+    try { send(scroll, "setContentOffset:", [0, Math.min(pickerScrollY, Math.max(0, contentH - viewH))]); } catch (e) {}
+  }
 
   curY += viewH + pad;
   panelH = curY;
@@ -1018,6 +1312,9 @@ function buildLayoutEditorUI(thTheme, pad, gap, radius) {
   const viewH = Math.min(390, Math.max(240, H - 220));
   const scroll = make("UIScrollView").initWithFrame_([pad, curY, panelW - pad * 2, viewH]);
   scroll.setShowsVerticalScrollIndicator_(true);
+  try { send(scroll, "setDelaysContentTouches:", false); } catch (e) {}
+  ui.activeScroll = scroll;
+  ui.activeScrollKind = "layout";
 
   const rowW = panelW - pad * 2;
   const rowH = 38;
@@ -1060,8 +1357,12 @@ function buildLayoutEditorUI(thTheme, pad, gap, radius) {
 
     scroll.addSubview_(rv);
   }
-  scroll.setContentSize_([rowW, Math.max(viewH, layoutDraft.length * (rowH + rowGap))]);
+  const layoutContentH = Math.max(viewH, layoutDraft.length * (rowH + rowGap));
+  scroll.setContentSize_([rowW, layoutContentH]);
   ui.content.addSubview_(scroll);
+  if (layoutScrollY > 0) {
+    try { send(scroll, "setContentOffset:", [0, Math.min(layoutScrollY, Math.max(0, layoutContentH - viewH))]); } catch (e) {}
+  }
   ui.extraViews.push(scroll);
 
   curY += viewH + pad;
@@ -1071,6 +1372,16 @@ function buildLayoutEditorUI(thTheme, pad, gap, radius) {
 }
 
 function buildPanelButtons() {
+  if (ui && ui.activeScroll && ui.activeScrollKind) {
+    try {
+      const off = ui.activeScroll.contentOffset();
+      if (off && off.length >= 2) {
+        if (ui.activeScrollKind === "picker" && pickerMode) pickerScrollY = Math.max(0, off[1]);
+        if (ui.activeScrollKind === "layout" && layoutMode) layoutScrollY = Math.max(0, off[1]);
+      }
+    } catch (e) {}
+  }
+  pickerBuildGen++;
   clearPanelChrome();
 
   const thTheme = themeColors();
@@ -1098,9 +1409,10 @@ function buildPanelButtons() {
   }
   const iconOnly = pref("iconOnly") === true;
   const rawTh = clamp(Number(pref("tileHeight")) || 58, 42, 72);
-  const th = iconOnly ? Math.min(rawTh, 46) : rawTh;
+  let th = iconOnly ? Math.min(rawTh, 46) : rawTh;
   const radius = clamp(Number(pref("cornerRadius")) || 24, 14, 34);
-  const pad = 12, gap = 8;
+  const pad = 12;
+  let gap = 8;
 
   if (pickerMode) {
     buildAppPickerUI(thTheme, pad, gap, radius);
@@ -1168,6 +1480,7 @@ function buildPanelButtons() {
       bl.setTextAlignment_(2);
       ui.content.addSubview_(bl);
       ui.extraViews.push(bl);
+      ui.batteryLabel = bl;
     }
     curY += 24;
   }
@@ -1198,13 +1511,41 @@ function buildPanelButtons() {
   const rows = items.length ? Math.ceil(items.length / cols) : 0;
   const topY = curY;
 
+  // Height cap: shrink tiles first, then make the grid itself scrollable
+  const showRecents = pref("showRecents") !== false;
+  const recentLimit = clamp(Number(pref("recentCount")) || 4, 3, 6);
+  const recents = showRecents ? getRecentApps(recentLimit) : [];
+  const maxPanelH = Math.max(320, H - 96);
+  const fixedH = topY + (showSliders ? 38 : 0) + (recents.length ? 86 : 0) + pad;
+  let gridH = rows ? rows * th + (rows - 1) * gap : 0;
+  let gridScroll = null, gridScrollH = gridH;
+  if (gridH > 0 && fixedH + gridH > maxPanelH) {
+    const avail = Math.max(140, maxPanelH - fixedH);
+    const shrunk = Math.floor((avail - (rows - 1) * gap) / rows);
+    th = Math.max(42, Math.min(th, shrunk));
+    gridH = rows * th + (rows - 1) * gap;
+    if (gridH > avail) {
+      gridScrollH = avail;
+      gridScroll = make("UIScrollView").initWithFrame_([pad, topY, panelW - pad * 2, avail]);
+      gridScroll.setShowsVerticalScrollIndicator_(true);
+      try { send(gridScroll, "setDelaysContentTouches:", false); } catch (e) {}
+      gridScroll.setContentSize_([panelW - pad * 2, gridH]);
+      ui.content.addSubview_(gridScroll);
+      ui.extraViews.push(gridScroll);
+    } else {
+      gridScrollH = gridH;
+    }
+  }
+  const gridParent = gridScroll || ui.content;
+
   const tw = (panelW - pad * 2 - gap * (cols - 1)) / cols;
   const iconSize = iconOnly ? 21 : (th >= 56 ? 20 : 17);
   const fontSize = cols >= 5 ? 9.5 : 10.5;
 
   for (let i = 0; i < items.length; i++) {
     const r = Math.floor(i / cols), c = i % cols;
-    const x = pad + c * (tw + gap), y = topY + r * (th + gap);
+    const x = (gridScroll ? 0 : pad) + c * (tw + gap);
+    const y = (gridScroll ? 0 : topY) + r * (th + gap);
     const frame = [x, y, tw, th];
     const item = items[i];
 
@@ -1236,10 +1577,14 @@ function buildPanelButtons() {
     }
 
     addGesture("UITapGestureRecognizer", "btn." + i, tile);
-    ui.content.addSubview_(tile);
+    if (pref("enableTileLongPress") !== false) {
+      const lg = addGesture("UILongPressGestureRecognizer", "btnlong." + i, tile);
+      send(lg, "setMinimumPressDuration:", 0.45);
+    }
+    gridParent.addSubview_(tile);
     buttons.push({ idx: i, view: tile, img, lbl, item, isRecent: false });
   }
-  if (rows > 0) curY = topY + rows * th + (rows - 1) * gap;
+  if (rows > 0) curY = topY + gridScrollH;
 
   // ---- Optional Brightness & Volume Pill Sliders ----
   if (showSliders) {
@@ -1288,9 +1633,6 @@ function buildPanelButtons() {
   }
 
   // ---- Bottom Recent Apps icon bar ----
-  const showRecents = pref("showRecents") !== false;
-  const recentLimit = clamp(Number(pref("recentCount")) || 4, 3, 6);
-  const recents = showRecents ? getRecentApps(recentLimit) : [];
   if (recents.length) {
     ui.recentSep = make("UIView").initWithFrame_([pad, curY + 10, panelW - pad * 2, 0.5]);
     ui.recentSep.setBackgroundColor_(thTheme.sep);
@@ -1312,8 +1654,9 @@ function buildPanelButtons() {
       holder.setTag_(TAG_BASE + idx);
 
       const appImg = appIconFor(a.id);
+      let iv = null;
       if (appImg) {
-        const iv = make("UIImageView").initWithImage_(appImg);
+        iv = make("UIImageView").initWithImage_(appImg);
         iv.setFrame_([(slotW - ico) / 2, 0, ico, ico]);
         iv.setContentMode_(1);
         iv.setClipsToBounds_(true);
@@ -1326,7 +1669,7 @@ function buildPanelButtons() {
 
       addGesture("UITapGestureRecognizer", "btn." + idx, holder);
       ui.content.addSubview_(holder);
-      buttons.push({ idx, view: holder, isRecent: true, item: { bundleId: a.id, name: a.name } });
+      buttons.push({ idx, view: holder, imgView: iv, nameLabel: nl, isRecent: true, item: { bundleId: a.id, name: a.name } });
     }
     curY += 86;
   }
@@ -1412,13 +1755,15 @@ function showPanel() {
     layoutMode = false;
     buildPanelButtons();
   } else {
-    // Instant open: reuse already-built views & gestures, only refresh toggle states + sliders + position!
+    // Instant open: reuse views, refresh toggle states + sliders + battery + recents
     refreshActiveColors();
+    refreshBatteryLabel();
     try {
       updateSliderVisual("bri", getCurrentBrightness());
       updateSliderVisual("vol", getCurrentVolume());
     } catch (e) {}
-    placePanel();
+    if (!refreshRecentsOnOpen()) buildPanelButtons();
+    else placePanel();
   }
   placeHandle(handleY);
   ui.card.setHidden_(false);
@@ -1560,11 +1905,19 @@ function build() {
   send(lpG, "setMinimumPressDuration:", 0.45);
   addGesture("UIPanGestureRecognizer", "pan", ui.handle);
   addGesture("UITapGestureRecognizer", "shade", ui.shade);
+  addGesture("UIPanGestureRecognizer", "shadepan", ui.shade);
 
   every(1.0, () => {
     if (!ui) return;
     // Always re-sync real lock state first (never stay stuck hidden after unlock!)
     syncLockedState(false);
+    const ls = Number(send(sb(), "activeInterfaceOrientation")) >= 3;
+    if (ls !== landscape) {
+      landscape = ls;
+      if (landscape && isOpen) hidePanel();
+      if (!landscape) { placeHandle(handleY); applyAlpha(); }
+      updateVisibility();
+    }
     if (!on || locked) return;
     const hide = isCurrentAppAutoHidden();
     if (hide !== autoHidden) {
@@ -1622,6 +1975,7 @@ hook(TARGET, ACTION, (self, orig, g) => {
     tick();
     layoutMode = false;
     pickerMode = true;
+    pickerScrollY = 0;
     buildPanelButtons();
     return;
   }
@@ -1629,6 +1983,7 @@ hook(TARGET, ACTION, (self, orig, g) => {
     tick();
     pickerMode = false;
     layoutMode = true;
+    layoutScrollY = 0;
     layoutDraft = currentLayoutForEditor();
     buildPanelButtons();
     return;
@@ -1690,6 +2045,8 @@ hook(TARGET, ACTION, (self, orig, g) => {
   }
   if (kind === "pickclr") {
     tick();
+    if (pickerSlot === "fav") { saveFavApps([]); panelBuilt = false; refreshPickerPills(); refreshPickerBadges(); return; }
+    if (pickerSlot === "hide") { saveAutoHideApps([]); refreshPickerPills(); refreshPickerBadges(); return; }
     clearSlot(pickerSlot);
     pickerMode = false;
     buildPanelButtons();
@@ -1697,10 +2054,11 @@ hook(TARGET, ACTION, (self, orig, g) => {
   }
   if (kind.startsWith("pickslot.")) {
     const sk = kind.slice(9);
-    if (SLOT_KEYS.includes(sk)) {
+    if (SLOT_KEYS.includes(sk) || sk === "fav" || sk === "hide") {
       tick();
       pickerSlot = sk;
-      buildPanelButtons();
+      refreshPickerPills();
+      refreshPickerBadges();
     }
     return;
   }
@@ -1709,6 +2067,19 @@ hook(TARGET, ACTION, (self, orig, g) => {
     const app = pickerApps[idx];
     if (app && app.id) {
       tick();
+      if (pickerSlot === "fav") {
+        toggleFavApp(app);
+        panelBuilt = false;
+        refreshPickerPills();
+        refreshPickerBadges();
+        return;
+      }
+      if (pickerSlot === "hide") {
+        toggleAutoHideApp(app);
+        refreshPickerPills();
+        refreshPickerBadges();
+        return;
+      }
       saveSlot(pickerSlot, app.id, app.name || app.id);
       pickerMode = false;
       buildPanelButtons();
@@ -1719,17 +2090,32 @@ hook(TARGET, ACTION, (self, orig, g) => {
     hidePanel();
     return;
   }
+  if (kind === "shadepan") {
+    if (pref("enableSwipe") !== false && isOpen && Number(g.state()) === 2) {
+      const tr = g.translationInView_(ui.window);
+      const towardEdge = isRight() ? tr[0] > 48 : tr[0] < -48;
+      if (towardEdge && Math.abs(tr[0]) > Math.abs(tr[1]) * 1.2) hidePanel();
+    }
+    return;
+  }
   if (kind === "pan") {
     const st = Number(g.state());
     if (st === 1) {
       idleId++;
+      swipeOpened = false;
       if (nubbed) setNubbed(false);
       dragStartY = handleY;
     } else if (st === 2) {
       const tr = g.translationInView_(ui.window);
-      placeHandle(dragStartY + tr[1]);
+      if (pref("enableSwipe") !== false && !swipeOpened && Math.abs(tr[0]) > 36 && Math.abs(tr[0]) > Math.abs(tr[1]) * 1.2) {
+        const towardCenter = isRight() ? tr[0] < -36 : tr[0] > 36;
+        const towardEdge = isRight() ? tr[0] > 36 : tr[0] < -36;
+        if (!isOpen && towardCenter) { swipeOpened = true; showPanel(); return; }
+        if (isOpen && towardEdge) { swipeOpened = true; hidePanel(); return; }
+      }
+      if (!swipeOpened && Math.abs(tr[1]) >= Math.abs(tr[0])) placeHandle(dragStartY + tr[1]);
     } else if (st === 3 || st === 4) {
-      if (state) state.call("setDouble:forKey:", handleY, "handleY");
+      if (!swipeOpened && state) state.call("setDouble:forKey:", handleY, "handleY");
       startIdle();
     }
     return;
@@ -1759,11 +2145,68 @@ hook(TARGET, ACTION, (self, orig, g) => {
     }
     return;
   }
+  if (kind.startsWith("btnlong.")) {
+    if (Number(g.state()) !== 1) return;
+    const idx = Number(kind.slice(8));
+    const entry = buttons.find(b => b.idx === idx);
+    if (!entry || entry.isRecent) return;
+    suppressTapIdx = idx;
+    suppressTapUntil = Date.now() + 700;
+    tick();
+    const id = entry.item.id;
+    if (entry.item.isFav) {
+      toggleFavApp({ id: entry.item.customBundleId, name: entry.item.title });
+      panelBuilt = false;
+      buildPanelButtons();
+      return;
+    }
+    if (SLOT_KEYS.includes(id)) {
+      pickerSlot = id;
+      layoutMode = false;
+      pickerMode = true;
+      pickerScrollY = 0;
+      buildPanelButtons();
+      return;
+    }
+    if (id === "flash") { cycleFlashlightLevel(); after(0.15, () => { if (isOpen) refreshActiveColors(); }); return; }
+    if (id === "killbg") {
+      killArmedUntil = 0;
+      hidePanel();
+      after(0.08, () => closeBackgroundApps());
+      return;
+    }
+    const settingsPages = {
+      wifi: "WIFI", bt: "Bluetooth",
+      hotspot: "INTERNET_TETHERING", dnd: "DO_NOT_DISTURB", airplane: "AIRPLANE_MODE",
+      dark: "DISPLAY", nightshift: "DISPLAY", lowpower: "BATTERY_USAGE",
+      silent: "Sounds", rotate: "General",
+    };
+    if (settingsPages[id]) {
+      hidePanel();
+      after(0.08, () => openSettingsPage(settingsPages[id]));
+    }
+    return;
+  }
   if (kind.startsWith("btn.")) {
     const idx = Number(kind.slice(4));
+    if (idx === suppressTapIdx && Date.now() < suppressTapUntil) return;
     const entry = buttons.find(b => b.idx === idx);
     if (entry) {
       tick();
+      if (entry.item.id === "killbg" && pref("confirmKillBg") !== false && Date.now() > killArmedUntil) {
+        killArmedUntil = Date.now() + 3000;
+        entry.view.setBackgroundColor_(color("systemRedColor"));
+        if (entry.lbl) { entry.lbl.setText_(isEn() ? "Tap again" : "再点确认"); entry.lbl.setTextColor_(color("whiteColor")); }
+        if (entry.img && !entry.item.appImage) entry.img.setTintColor_(color("whiteColor"));
+        after(3.05, () => {
+          if (isOpen && Date.now() > killArmedUntil) {
+            if (entry.lbl) entry.lbl.setText_(entry.item.title);
+            refreshActiveColors();
+          }
+        });
+        return;
+      }
+      if (entry.item.id === "killbg") killArmedUntil = 0;
       if (entry.isRecent) {
         hidePanel();
         after(0.08, () => launchApp(entry.item.bundleId));
@@ -1774,8 +2217,17 @@ hook(TARGET, ACTION, (self, orig, g) => {
         hidePanel();
         after(0.08, () => openTarget(pref(entry.item.targetKey)));
       } else if (entry.item.keepOpen) {
+        // Optimistic highlight, then verify twice (Wi-Fi/BT state lags)
+        if (entry.item.active) {
+          const predicted = !entry.item.active();
+          const th = themeColors();
+          entry.view.setBackgroundColor_(predicted ? accentUIColor() : th.tileBg);
+          if (entry.img && !entry.item.appImage) entry.img.setTintColor_(predicted ? color("whiteColor") : th.fg);
+          if (entry.lbl) entry.lbl.setTextColor_(predicted ? color("whiteColor") : th.fg);
+        }
         if (entry.item.fn) entry.item.fn();
         after(0.15, () => { if (isOpen) refreshActiveColors(); });
+        after(0.7, () => { if (isOpen) refreshActiveColors(); });
       } else {
         hidePanel();
         after(0.08, () => { if (entry.item.fn) entry.item.fn(); });
