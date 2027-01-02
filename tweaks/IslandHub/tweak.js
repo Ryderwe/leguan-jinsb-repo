@@ -1,4 +1,4 @@
-// IslandHub v1.1.0 for jinsb (iOS 27)
+// IslandHub v1.1.1 for jinsb (iOS 27)
 // Tap the Dynamic Island (when idle) to expand a liquid-glass info card:
 // status row, now playing, quick toggles, brightness/volume, recent apps,
 // storage & uptime. A little pet lives on the island. Pure local, no network.
@@ -7,7 +7,7 @@
 // activities keep their native tap when the island is compact/expanded.
 
 const TAG = "[IslandHub]";
-const VERSION = "1.1.0";
+const VERSION = "1.1.1";
 const TARGET = "SBFloatingDockController";
 const ACTION = "handlePresentFloatingDockHoverGesture:";
 const PREFIX = "ih.";
@@ -807,7 +807,7 @@ function build() {
 
   const window = make("SBFTouchPassThroughWindow").call("initWithWindowScene:role:debugName:", scene, null, "IslandHub");
   window.setFrame_([0, 0, W, H]);
-  window.setWindowLevel_(1600);
+  window.setWindowLevel_(100000001); // above System Aperture window (IslandPal uses 1e8)
   window.setBackgroundColor_(color("clearColor"));
   window.setHidden_(false);
   whenGone(window, "setHidden:", 1);
