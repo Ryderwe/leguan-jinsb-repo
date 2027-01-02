@@ -16,13 +16,13 @@
   {
    "id": "com.leguan.jinsb.edgequickpanel",
    "name": "侧边全能效率面板 · EdgeQuickPanel",
-   "version": "1.6.3",
+   "version": "1.6.4",
    "author": "樂樂觀",
-   "description": "v1.6.3 (DEV)：修复 UIGlassEffect 忽略 backgroundColor 导致「玻璃不透明度」滑块无反应的问题，改用独立磨砂底板层实时控制通透度（15%–85% 立竿见影）。",
+   "description": "v1.6.4 (DEV)：彻底移除内部多余黑色底板（frostView），还原满屏圆角原生 Liquid Glass 液态玻璃通透背景，保留全部按钮底色与功能。",
    "section": "08 效率与手势",
    "only": "bar",
-   "file": "packages/com.leguan.jinsb.edgequickpanel-1.6.3.json",
-   "sha256": "1da6417f67cfb2e5597ebc79b747bbd6cd49029c784f15ef0c6fa66681deef05"
+   "file": "packages/com.leguan.jinsb.edgequickpanel-1.6.4.json",
+   "sha256": "d5224a883e5f0695cce191c07c835c9571ca9dde28cf74c17de9288ab6ea65c9"
   },
   {
    "id": "com.leguan.jinsb.notifshield",
