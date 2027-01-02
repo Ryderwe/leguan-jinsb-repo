@@ -7,7 +7,7 @@
 // Zero ObjC blocks (uses SBFloatingDockController target/action + UIView beginAnimations).
 
 const TAG = "[EdgeQuickPanel]";
-const VERSION = "1.7.3";
+const VERSION = "1.8.0";
 
 const TAB_KEYS = ["all", "toggles", "actions", "apps"];
 const SLOT_KEYS = ["q1", "q2", "q3", "q4", "q5"];
@@ -17,6 +17,8 @@ const APP_IDS = new Set(SLOT_KEYS);
 let currentTab = "all";
 let autoHidden = false;
 let pickerMode = false;
+let layoutMode = false;
+let layoutDraft = [];
 let pickerSlot = "q1";
 let pickerApps = [];
 let panelBuilt = false;
@@ -685,11 +687,77 @@ function clearSlot(slotId) {
   try { state.call("removeObjectForKey:", "slot_" + slotId); } catch (e) {}
 }
 
+function getAllRegistryIds() {
+  return Object.keys(REGISTRY);
+}
+
+function getSavedLayout() {
+  if (!state) return null;
+  try {
+    const raw = state.objectForKey_("savedLayout");
+    if (!raw) return null;
+    const arr = JSON.parse(String(raw));
+    if (!Array.isArray(arr) || !arr.length) return null;
+    const seen = new Set();
+    const clean = [];
+    for (const entry of arr) {
+      if (entry && entry.id && REGISTRY[entry.id] && !seen.has(entry.id)) {
+        seen.add(entry.id);
+        clean.push({ id: entry.id, hidden: !!entry.hidden });
+      }
+    }
+    // Append any newly added registry IDs automatically
+    for (const id of getAllRegistryIds()) {
+      if (!seen.has(id)) clean.push({ id, hidden: !DEFAULT_ORDER.includes(id) });
+    }
+    return clean;
+  } catch (e) {}
+  return null;
+}
+
+function saveLayout(arr) {
+  if (!state) return;
+  try { state.call("setObject:forKey:", JSON.stringify(arr), "savedLayout"); } catch (e) {}
+}
+
+function clearLayout() {
+  if (!state) return;
+  try { state.call("removeObjectForKey:", "savedLayout"); } catch (e) {}
+}
+
+function currentLayoutForEditor() {
+  const saved = getSavedLayout();
+  if (saved) return saved.map(x => ({ id: x.id, hidden: !!x.hidden }));
+  const defSet = new Set(DEFAULT_ORDER);
+  const out = DEFAULT_ORDER.filter(id => REGISTRY[id]).map(id => ({ id, hidden: false }));
+  for (const id of getAllRegistryIds()) {
+    if (!defSet.has(id)) out.push({ id, hidden: true });
+  }
+  return out;
+}
+
+function editorLabelForId(id) {
+  const def = REGISTRY[id];
+  if (!def) return id;
+  if (def.custom) {
+    const s = getSavedSlot(id);
+    if (s && s.name) return `${id.toUpperCase()} · ${s.name}`;
+    return `${id.toUpperCase()} · ${labelForDef(id, def)}`;
+  }
+  return labelForDef(id, def);
+}
+
 function resolveItemList() {
-  const raw = String(pref("customOrder") || "").trim();
-  const ids = raw
-    ? raw.split(/[,，\s;；]+/).map(s => s.trim().toLowerCase()).filter(id => REGISTRY[id])
-    : DEFAULT_ORDER;
+  const savedLayout = getSavedLayout();
+  let ids;
+  if (savedLayout) {
+    ids = savedLayout.filter(x => !x.hidden).map(x => x.id);
+  } else {
+    const raw = String(pref("customOrder") || "").trim();
+    ids = raw
+      ? raw.split(/[,，\s;；]+/).map(s => s.trim().toLowerCase()).filter(id => REGISTRY[id])
+      : DEFAULT_ORDER;
+  }
 
   const list = [];
   for (const id of ids) {
@@ -922,6 +990,86 @@ function buildAppPickerUI(thTheme, pad, gap, radius) {
   placePanel();
 }
 
+function buildLayoutEditorUI(thTheme, pad, gap, radius) {
+  const accent = accentUIColor();
+  let curY = pad;
+
+  const doneBtn = make("UIView").initWithFrame_([pad, curY - 1, 56, 22]);
+  doneBtn.setBackgroundColor_(accent);
+  doneBtn.layer().setCornerRadius_(11);
+  doneBtn.addSubview_(makeLabel(isEn() ? "Done" : "完成", 11.5, 0.65, color("whiteColor"), [0, 0, 56, 22]));
+  addGesture("UITapGestureRecognizer", "laydone", doneBtn);
+  ui.content.addSubview_(doneBtn);
+  ui.extraViews.push(doneBtn);
+
+  const ttl = makeLabel(isEn() ? "Edit Layout" : "编辑布局", 13, 0.6, thTheme.fg, [pad + 60, curY, panelW - pad * 2 - 120, 20]);
+  ui.content.addSubview_(ttl);
+  ui.extraViews.push(ttl);
+
+  const defBtn = make("UIView").initWithFrame_([panelW - pad - 52, curY - 1, 52, 22]);
+  defBtn.setBackgroundColor_(thTheme.tileBg);
+  defBtn.layer().setCornerRadius_(11);
+  defBtn.addSubview_(makeLabel(isEn() ? "Reset" : "默认", 11, 0.5, thTheme.sub, [0, 0, 52, 22]));
+  addGesture("UITapGestureRecognizer", "layreset", defBtn);
+  ui.content.addSubview_(defBtn);
+  ui.extraViews.push(defBtn);
+  curY += 32;
+
+  const viewH = Math.min(390, Math.max(240, H - 220));
+  const scroll = make("UIScrollView").initWithFrame_([pad, curY, panelW - pad * 2, viewH]);
+  scroll.setShowsVerticalScrollIndicator_(true);
+
+  const rowW = panelW - pad * 2;
+  const rowH = 38;
+  const rowGap = 5;
+  for (let i = 0; i < layoutDraft.length; i++) {
+    const entry = layoutDraft[i];
+    const rv = make("UIView").initWithFrame_([0, i * (rowH + rowGap), rowW, rowH]);
+    rv.setBackgroundColor_(thTheme.tileBg);
+    rv.layer().setCornerRadius_(10);
+    rv.setAlpha_(entry.hidden ? 0.52 : 1.0);
+
+    // Eye toggle button (left)
+    const eye = make("UIView").initWithFrame_([5, 6, 30, 26]);
+    eye.setBackgroundColor_(entry.hidden ? color("clearColor") : accent);
+    eye.layer().setCornerRadius_(8);
+    eye.addSubview_(makeLabel(entry.hidden ? "○" : "✓", 12, 0.7, entry.hidden ? thTheme.sub : color("whiteColor"), [0, 0, 30, 26]));
+    addGesture("UITapGestureRecognizer", "laytog." + i, eye);
+    rv.addSubview_(eye);
+
+    // Title
+    const lbl = makeLabel(editorLabelForId(entry.id), 12, 0.45, thTheme.fg, [42, 0, rowW - 110, rowH]);
+    lbl.setTextAlignment_(0);
+    rv.addSubview_(lbl);
+
+    // Up button
+    const up = make("UIView").initWithFrame_([rowW - 64, 6, 28, 26]);
+    up.setBackgroundColor_(thTheme.track);
+    up.layer().setCornerRadius_(8);
+    up.addSubview_(makeLabel("▲", 10, 0.6, i === 0 ? thTheme.sub : thTheme.fg, [0, 0, 28, 26]));
+    if (i > 0) addGesture("UITapGestureRecognizer", "layup." + i, up);
+    rv.addSubview_(up);
+
+    // Down button
+    const dn = make("UIView").initWithFrame_([rowW - 32, 6, 28, 26]);
+    dn.setBackgroundColor_(thTheme.track);
+    dn.layer().setCornerRadius_(8);
+    dn.addSubview_(makeLabel("▼", 10, 0.6, i === layoutDraft.length - 1 ? thTheme.sub : thTheme.fg, [0, 0, 28, 26]));
+    if (i < layoutDraft.length - 1) addGesture("UITapGestureRecognizer", "laydn." + i, dn);
+    rv.addSubview_(dn);
+
+    scroll.addSubview_(rv);
+  }
+  scroll.setContentSize_([rowW, Math.max(viewH, layoutDraft.length * (rowH + rowGap))]);
+  ui.content.addSubview_(scroll);
+  ui.extraViews.push(scroll);
+
+  curY += viewH + pad;
+  panelH = curY;
+  ui.card.layer().setCornerRadius_(radius);
+  placePanel();
+}
+
 function buildPanelButtons() {
   clearPanelChrome();
 
@@ -958,6 +1106,10 @@ function buildPanelButtons() {
     buildAppPickerUI(thTheme, pad, gap, radius);
     return;
   }
+  if (layoutMode) {
+    buildLayoutEditorUI(thTheme, pad, gap, radius);
+    return;
+  }
 
   const rawTitle = String(pref("panelTitle") || "").trim();
   const titleText = rawTitle ? localizedCustomLabel(rawTitle) : "";
@@ -966,15 +1118,26 @@ function buildPanelButtons() {
   const showSliders = pref("showSliders") !== false;
 
   let curY = pad;
-  // ---- Top Header: Title + App Picker (+) + Reset Btn + Live Battery ----
+  // ---- Top Header: Title + Edit Layout (✎) + App Picker (+) + Reset Btn + Live Battery ----
   const showResetBtn = pref("showResetBtn") !== false;
   const showAppPicker = pref("showAppPicker") !== false;
-  if (titleText || showBattery || showResetBtn || showAppPicker) {
-    const rightReserve = (showBattery ? 64 : 0) + (showResetBtn ? 28 : 0) + (showAppPicker ? 28 : 0);
+  const showLayoutBtn = pref("showLayoutBtn") !== false;
+  if (titleText || showBattery || showResetBtn || showAppPicker || showLayoutBtn) {
+    const rightReserve = (showBattery ? 64 : 0) + (showResetBtn ? 28 : 0) + (showAppPicker ? 28 : 0) + (showLayoutBtn ? 28 : 0);
     if (titleText) {
       ui.titleLabel = makeLabel(titleText, 13, 0.55, thTheme.sub, [pad, curY - 1, panelW - pad * 2 - rightReserve, 18]);
-      ui.titleLabel.setTextAlignment_((showBattery || showResetBtn || showAppPicker) ? 0 : 1);
+      ui.titleLabel.setTextAlignment_((showBattery || showResetBtn || showAppPicker || showLayoutBtn) ? 0 : 1);
       ui.content.addSubview_(ui.titleLabel);
+    }
+    if (showLayoutBtn) {
+      const lx = panelW - pad - (showBattery ? 62 : 0) - (showResetBtn ? 28 : 0) - (showAppPicker ? 28 : 0) - 24;
+      const lb = make("UIView").initWithFrame_([lx, curY - 2, 22, 20]);
+      lb.setBackgroundColor_(thTheme.tileBg);
+      lb.layer().setCornerRadius_(10);
+      lb.addSubview_(makeLabel("✎", 11, 0.6, thTheme.fg, [0, 0, 22, 20]));
+      addGesture("UITapGestureRecognizer", "layopen", lb);
+      ui.content.addSubview_(lb);
+      ui.extraViews.push(lb);
     }
     if (showAppPicker) {
       const px = panelW - pad - (showBattery ? 62 : 0) - (showResetBtn ? 28 : 0) - 24;
@@ -1244,8 +1407,9 @@ function showPanel() {
   idleId++;
   nubbed = false;
   tick();
-  if (!panelBuilt || pickerMode) {
+  if (!panelBuilt || pickerMode || layoutMode) {
     pickerMode = false;
+    layoutMode = false;
     buildPanelButtons();
   } else {
     // Instant open: reuse already-built views & gestures, only refresh toggle states + sliders + position!
@@ -1281,6 +1445,7 @@ function hidePanel() {
   if (!ui || !isOpen) return;
   isOpen = false;
   pickerMode = false;
+  layoutMode = false;
   ui.shade.setUserInteractionEnabled_(false);
   const d = animDuration("hide");
   if (d <= 0) {
@@ -1455,8 +1620,66 @@ hook(TARGET, ACTION, (self, orig, g) => {
   }
   if (kind === "pickopen") {
     tick();
+    layoutMode = false;
     pickerMode = true;
     buildPanelButtons();
+    return;
+  }
+  if (kind === "layopen") {
+    tick();
+    pickerMode = false;
+    layoutMode = true;
+    layoutDraft = currentLayoutForEditor();
+    buildPanelButtons();
+    return;
+  }
+  if (kind === "laydone") {
+    tick();
+    saveLayout(layoutDraft);
+    layoutMode = false;
+    panelBuilt = false;
+    buildPanelButtons();
+    return;
+  }
+  if (kind === "layreset") {
+    tick();
+    clearLayout();
+    layoutDraft = currentLayoutForEditor();
+    buildPanelButtons();
+    return;
+  }
+  if (kind.startsWith("laytog.")) {
+    const idx = Number(kind.slice(7));
+    if (layoutDraft[idx]) {
+      tick();
+      layoutDraft[idx].hidden = !layoutDraft[idx].hidden;
+      saveLayout(layoutDraft);
+      buildPanelButtons();
+    }
+    return;
+  }
+  if (kind.startsWith("layup.")) {
+    const idx = Number(kind.slice(6));
+    if (idx > 0 && idx < layoutDraft.length) {
+      tick();
+      const tmp = layoutDraft[idx - 1];
+      layoutDraft[idx - 1] = layoutDraft[idx];
+      layoutDraft[idx] = tmp;
+      saveLayout(layoutDraft);
+      buildPanelButtons();
+    }
+    return;
+  }
+  if (kind.startsWith("laydn.")) {
+    const idx = Number(kind.slice(6));
+    if (idx >= 0 && idx < layoutDraft.length - 1) {
+      tick();
+      const tmp = layoutDraft[idx + 1];
+      layoutDraft[idx + 1] = layoutDraft[idx];
+      layoutDraft[idx] = tmp;
+      saveLayout(layoutDraft);
+      buildPanelButtons();
+    }
     return;
   }
   if (kind === "pickback") {

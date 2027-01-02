@@ -16,13 +16,13 @@
   {
    "id": "com.leguan.jinsb.edgequickpanel",
    "name": "侧边全能效率面板 · EdgeQuickPanel",
-   "version": "1.7.3",
+   "version": "1.8.0",
    "author": "樂樂觀",
-   "description": "v1.7.3 (DEV)：秒开性能优化！未启用「双击把手」时不再等待 0.35s 双击判定；打开面板时复用已构建的玻璃视图与按钮，仅刷新开关状态与电量，告别 1 秒卡顿！",
+   "description": "v1.8.0 (DEV)：重磅新增面板内「✎ 可视化编辑布局」模式！无需手写 ID，直接在列表里一键控制每个开关/动作/App 的显示隐藏（👁）与上下排序（▲/▼），实时本地保存！",
    "section": "08 效率与手势",
    "only": "bar",
-   "file": "packages/com.leguan.jinsb.edgequickpanel-1.7.3.json",
-   "sha256": "f1209b18e05bdc217475c4dba35394af9e24ce647fcb8ca01052e0e24ea47786"
+   "file": "packages/com.leguan.jinsb.edgequickpanel-1.8.0.json",
+   "sha256": "93f3f937c85efb0327a79ca6bc649ed9f5c4df7be3b57ee3feddb904b7dbcc65"
   },
   {
    "id": "com.leguan.jinsb.notifshield",
