@@ -5,12 +5,12 @@
   {
    "id": "com.leguan.jinsb.codepop",
    "name": "验证码速取 · CodePop",
-   "version": "1.1.0",
+   "version": "1.1.1",
    "author": "樂樂觀",
-   "description": "v1.1.0 (DEV)：验证码胶囊大升级——自动复制开关、有效期倒计时、自动消失进度条、点图标直达来源 App、历史持久保存 10 条带时间可清空、取件码/字母数字码识别；设置里开「演示模式」立刻弹一条测试验证码方便验收。纯本地零联网，锁屏默认不显示。",
+   "description": "v1.1.1 (DEV)：修复短信验证码不弹窗——三路通知 hook（与 NotifShield 同款）、码在关键词前的格式（美团式 6815（登录验证码））优先识别、bulletin 字段兜底、日志记录每条通知是否提取到码。演示模式/自动复制/有效期倒计时/历史持久同 v1.1.0。",
    "section": "08 效率与手势",
-   "file": "packages/com.leguan.jinsb.codepop-1.1.0.json",
-   "sha256": "c4df0b05b4c8ddd748a3cb2069d5dead3915533a4838b947bff11bc5cfb079a8"
+   "file": "packages/com.leguan.jinsb.codepop-1.1.1.json",
+   "sha256": "6aae0c93001eab68fa304d9b6c6876716c8260b9fc49cae497adb0c525b60b1f"
   },
   {
    "id": "com.leguan.jinsb.edgemusic",

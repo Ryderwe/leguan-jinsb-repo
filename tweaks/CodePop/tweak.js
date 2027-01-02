@@ -1,10 +1,10 @@
-// CodePop v1.1.0 for jinsb (iOS 27)
+// CodePop v1.1.1 for jinsb (iOS 27)
 // Verification codes from notifications pop as a big liquid-glass pill:
 // tap to copy, auto-hide, last-5 history. Pure local, no network.
 // Clipboard is only written on tap, never read.
 
 const TAG = "[CodePop]";
-const VERSION = "1.1.0";
+const VERSION = "1.1.1";
 const TARGET = "SBFloatingDockController";
 const ACTION = "handlePresentFloatingDockHoverGesture:";
 const PREFIX = "cp.";
@@ -154,6 +154,8 @@ function extractMeta(text) {
 function extractCode(text) {
   if (!text) return null;
   text = text.replace(/(\d)[\s-](?=\d)/g, "$1").replace(/(\d)[\s-](?=\d)/g, "$1");
+  const before = /(?<!\d)(\d{4,8})(?!\d)[^\d]{0,10}?(?:验证码|校验码|动态码|确认码|安全码|取件码|提货码)/.exec(text);
+  if (before) return before[1];
   const kw = /(?:验证码|校验码|动态码|确认码|安全码|取件码|提货码|verification code|code|otp|pin)[^0-9A-Za-z]{0,16}?([0-9]{4,8}|[A-Za-z0-9]{5,8})/i.exec(text);
   if (kw && /\d/.test(kw[1])) return kw[1].toUpperCase();
   if (pref("keywordOnly")) return null;
@@ -171,12 +173,20 @@ function capture(req) {
       const bulletin = send(req, "bulletin");
       if (bulletin) bundleId = safeStr(send(bulletin, "sectionID"));
     }
-    const app = content ? safeStr(send(content, "header")) : "";
-    const text = content
-      ? [safeStr(send(content, "title")), safeStr(send(content, "subtitle")), safeStr(send(content, "message"))].join(" ")
-      : "";
+    const bulletin = send(req, "bulletin");
+    const app = (content ? safeStr(send(content, "header")) : "")
+      || safeStr(send(bulletin, "title")) || bundleId;
+    const text = [
+      content ? safeStr(send(content, "title")) : "",
+      content ? safeStr(send(content, "subtitle")) : "",
+      content ? safeStr(send(content, "message")) : "",
+      safeStr(send(bulletin, "message")),
+      safeStr(send(bulletin, "subtitle")),
+    ].filter(Boolean).join(" ");
     const code = extractCode(text);
+    log(TAG, "通知到达", app || "?", "文本长", text.length, code ? "提取到码" : "无码");
     if (!code) return;
+    if (history[0] && history[0].code === code && Date.now() - history[0].ts < 4000) return;
     const meta = extractMeta(text);
     const entry = { code, app: app || bundleId, bundleId, kind: meta.kind, validMin: meta.validMin, ts: Date.now() };
     history = history.filter(h => h.code !== code);
@@ -409,13 +419,21 @@ hook(TARGET, ACTION, (self, orig, g) => {
   }
 });
 
-try {
-  hook("NCNotificationMasterList", "insertNotificationRequest:", (self, orig, req) => {
-    const r = orig();
-    capture(req);
-    return r;
-  });
-} catch (e) { log(TAG, "通知 hook 失败", String(e)); }
+for (const [clsName, sel] of [
+  ["NCNotificationStructuredListViewController", "insertNotificationRequest:"],
+  ["NCNotificationCombinedListViewController", "insertNotificationRequest:forCoalescedNotification:"],
+  ["NCNotificationMasterList", "insertNotificationRequest:"],
+]) {
+  try {
+    if (!cls(clsName)) continue;
+    const ok = hook(clsName, sel, (self, orig, req) => {
+      const r = orig();
+      capture(req);
+      return r;
+    });
+    log(TAG, "hook", clsName, ok ? "ok" : "fail");
+  } catch (e) { log(TAG, "通知 hook 失败", clsName, String(e)); }
+}
 
 try {
   onPrefs(() => { if (ui && pref("demoMode")) showPill(demoEntry()); });
