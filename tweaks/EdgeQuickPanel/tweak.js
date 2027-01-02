@@ -7,7 +7,7 @@
 // Zero ObjC blocks (uses SBFloatingDockController target/action + UIView beginAnimations).
 
 const TAG = "[EdgeQuickPanel]";
-const VERSION = "1.6.2";
+const VERSION = "1.6.3";
 
 const TAB_KEYS = ["all", "toggles", "actions", "apps"];
 const TOGGLE_IDS = new Set(["wifi", "bt", "dark", "lowpower", "flash", "rotate", "dnd", "silent", "airplane", "awake"]);
@@ -789,7 +789,7 @@ function buildPanelButtons() {
   clearPanelChrome();
 
   const thTheme = themeColors();
-  ui.card.setBackgroundColor_(thTheme.cardBg);
+  ui.card.setBackgroundColor_(thTheme.isLiquid ? color("clearColor") : thTheme.cardBg);
   try {
     if (thTheme.isLiquid) {
       ui.card.setEffect_(makeGlassEffect(thTheme.isClear));
@@ -797,8 +797,19 @@ function buildPanelButtons() {
       ui.card.setEffect_(thTheme.showBlur ? cls("UIBlurEffect").call("effectWithStyle:", 8) : null);
     }
   } catch (e) {}
-  // Subtle top specular highlight rim for Liquid Glass (zero CGColor risk)
+  // Dedicated frost backdrop layer INSIDE contentView so UIGlassEffect never ignores opacity slider!
+  const cols = clamp(Number(pref("columns")) || 4, 3, 5);
+  panelW = clamp(Number(pref("panelWidth")) || 290, 220, Math.min(350, W - 28));
   if (thTheme.isLiquid) {
+    try {
+      const frostView = make("UIView").initWithFrame_([0, 0, panelW, Math.max(panelH, 900)]);
+      frostView.setBackgroundColor_(thTheme.cardBg);
+      frostView.setUserInteractionEnabled_(false);
+      ui.content.addSubview_(frostView);
+      ui.extraViews.push(frostView);
+      ui.frostView = frostView;
+    } catch (e) {}
+    // Subtle top specular highlight rim for Liquid Glass (zero CGColor risk)
     try {
       const sheen = make("UIView").initWithFrame_([22, 1, Math.max(40, panelW - 44), 1]);
       sheen.setBackgroundColor_(color("whiteColor").call("colorWithAlphaComponent:", thTheme.isClear ? 0.55 : 0.42));
@@ -806,10 +817,9 @@ function buildPanelButtons() {
       ui.content.addSubview_(sheen);
       ui.extraViews.push(sheen);
     } catch (e) {}
+  } else {
+    ui.frostView = null;
   }
-
-  const cols = clamp(Number(pref("columns")) || 4, 3, 5);
-  panelW = clamp(Number(pref("panelWidth")) || 290, 220, Math.min(350, W - 28));
   const iconOnly = pref("iconOnly") === true;
   const rawTh = clamp(Number(pref("tileHeight")) || 58, 42, 72);
   const th = iconOnly ? Math.min(rawTh, 46) : rawTh;
@@ -1014,6 +1024,9 @@ function buildPanelButtons() {
   }
 
   panelH = curY + pad;
+  if (ui.frostView) {
+    try { ui.frostView.setFrame_([0, 0, panelW, panelH]); } catch (e) {}
+  }
   ui.card.layer().setCornerRadius_(radius);
 
   refreshActiveColors();
