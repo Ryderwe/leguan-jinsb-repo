@@ -1,11 +1,11 @@
 {
   "id": "com.leguan.jinsb.edgequickpanel",
   "name": "侧边全能效率面板 · EdgeQuickPanel",
-  "version": "1.6.1",
+  "version": "1.6.2",
   "author": "樂樂觀",
   "section": "08 效率与手势",
   "only": "bar",
-  "description": "v1.6.1 (DEV)：优化 ClearGlass 与 LiquidGlass 液态玻璃可读性，增加磨砂透底与按钮底色对比度，避免浅色壁纸下看不清文字。完整保留 v1.6.0 全部功能。",
+  "description": "v1.6.2 (DEV)：提高 LiquidGlass / ClearGlass 默认磨砂不透明度，并新增「玻璃不透明度」滑块（15%–85%），随时自由调节通透度。完整保留全部功能。",
   "prefs": [
     { "kind": "note", "title": "── 语言 / Language ──" },
     { "key": "lang", "title": "界面语言 / Language", "kind": "choice", "options": ["Auto", "中文", "English"], "default": "Auto" },
@@ -35,6 +35,7 @@
     { "kind": "note", "title": "── 把手与主题 / Handle & Theme ──" },
     { "key": "side", "title": "把手停靠侧 / Dock Side", "kind": "choice", "options": ["Right", "Left"], "default": "Right" },
     { "key": "panelTheme", "title": "面板主题 / Panel Theme", "kind": "choice", "options": ["LiquidGlass", "ClearGlass", "Glass", "Dark", "Light"], "default": "LiquidGlass" },
+    { "key": "glassOpacity", "title": "玻璃不透明度 / Glass Frost (%)", "kind": "slider", "min": 15, "max": 85, "step": 5, "default": 50 },
     { "key": "accentColor", "title": "开启高亮色 / Accent Color", "kind": "choice", "options": ["Blue", "Purple", "Green", "Orange", "Pink", "Teal"], "default": "Blue" },
     { "key": "handleColor", "title": "把手配色 / Handle Color", "kind": "choice", "options": ["LiquidGlass", "Glass", "Accent", "White", "Gray"], "default": "LiquidGlass" },
     { "key": "handleHeight", "title": "把手高度 / Handle Height", "kind": "slider", "min": 28, "max": 90, "step": 2, "default": 38 },

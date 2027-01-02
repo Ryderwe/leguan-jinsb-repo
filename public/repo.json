@@ -16,13 +16,13 @@
   {
    "id": "com.leguan.jinsb.edgequickpanel",
    "name": "侧边全能效率面板 · EdgeQuickPanel",
-   "version": "1.6.1",
+   "version": "1.6.2",
    "author": "樂樂觀",
-   "description": "v1.6.1 (DEV)：优化 ClearGlass 与 LiquidGlass 液态玻璃可读性，增加磨砂透底与按钮底色对比度，避免浅色壁纸下看不清文字。完整保留 v1.6.0 全部功能。",
+   "description": "v1.6.2 (DEV)：提高 LiquidGlass / ClearGlass 默认磨砂不透明度，并新增「玻璃不透明度」滑块（15%–85%），随时自由调节通透度。完整保留全部功能。",
    "section": "08 效率与手势",
    "only": "bar",
-   "file": "packages/com.leguan.jinsb.edgequickpanel-1.6.1.json",
-   "sha256": "92835d51cd280df2c78dd55d02f6e70cbf0b051b5b6116181964dcd0f6e52aaf"
+   "file": "packages/com.leguan.jinsb.edgequickpanel-1.6.2.json",
+   "sha256": "19d324c47b5424851de89b402ec1826b9c3ed6f4edf97c277e210701a17ece94"
   },
   {
    "id": "com.leguan.jinsb.notifshield",
