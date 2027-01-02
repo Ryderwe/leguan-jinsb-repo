@@ -25,16 +25,6 @@
    "sha256": "461b349285ad74fd6d6e0d86d78bf112ec925920e187c15db03de9595c6be13c"
   },
   {
-   "id": "com.leguan.jinsb.islandhub",
-   "name": "灵动信息岛 · IslandHub",
-   "version": "1.1.1",
-   "author": "樂樂觀",
-   "description": "v1.1.1 (DEV)：窗口层级提到系统灵动岛之上，小猫/角标/预览条/信息卡不再被真岛盖住；小猫升级为手绘形象（呼吸/眨眼/摇尾巴/抖耳朵/走路摆腿/听歌点头/睡觉闭眼，点它跳起来挥爪）；新增实时通知聚合——新通知在岛下弹出预览条、小猫探头、岛边挂未读角标，展开卡里集中列最近通知点按直达 App。点灵动岛展开液态玻璃信息卡：时间电量、正在播放、快捷开关、亮度音量、最近 App、存储开机时长。岛有实时活动时不拦截，锁屏不展开，纯本地零联网。",
-   "section": "01 状态栏与灵动岛",
-   "file": "packages/com.leguan.jinsb.islandhub-1.1.1.json",
-   "sha256": "461d96b408e463d7335052f1e44cb927e78a4b9f8fe3a26ae69a1b17137908a2"
-  },
-  {
    "id": "com.leguan.jinsb.notifshield",
    "name": "通知降噪与锁屏隐私盾 · NotifShield",
    "version": "1.1.0",
