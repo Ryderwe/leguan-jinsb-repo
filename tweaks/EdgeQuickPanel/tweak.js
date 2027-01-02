@@ -1,4 +1,4 @@
-// EdgeQuickPanel v1.9.0 for jinsb (iOS 27)
+// EdgeQuickPanel v1.9.1 for jinsb (iOS 27)
 // DIY frosted-glass edge handle & quick control panel in SpringBoard.
 // Features: custom grid layout (columns/width/tileHeight/radius/accent/order),
 // live toggle highlight state, 26+ built-in actions, direct Shortcuts runner (`shortcut:Name`),
@@ -7,7 +7,7 @@
 // Zero ObjC blocks (uses SBFloatingDockController target/action + UIView beginAnimations).
 
 const TAG = "[EdgeQuickPanel]";
-const VERSION = "1.9.0";
+const VERSION = "1.9.1";
 
 const TAB_KEYS = ["all", "toggles", "actions", "apps"];
 const SLOT_KEYS = ["q1", "q2", "q3", "q4", "q5"];
@@ -583,41 +583,101 @@ function toggleAwake() {
 }
 const isAwakeOn = () => !!kept.awake;
 
-function radiosPrefs() {
-  const c = cls("RadiosPreferences");
-  if (!c) return null;
-  return kept.radios = kept.radios || c.new();
+function loadBundleOnce(path) {
+  kept.loadedBundles = kept.loadedBundles || {};
+  if (kept.loadedBundles[path]) return true;
+  try {
+    const b = cls("NSBundle").call("bundleWithPath:", path);
+    if (b && has(b, "load")) send(b, "load");
+    kept.loadedBundles[path] = true;
+    return true;
+  } catch (e) { return false; }
+}
+function cellularDetail() {
+  if (kept.cellularDetail) return kept.cellularDetail;
+  loadBundleOnce("/System/Library/PrivateFrameworks/Preferences.framework");
+  const c = cls("PSCellularDataSettingsDetail");
+  if (c) { try { kept.cellularDetail = c.new(); } catch (e) {} }
+  return kept.cellularDetail || null;
+}
+function cellularCache() {
+  if (kept.cellularCache) return kept.cellularCache;
+  loadBundleOnce("/System/Library/PrivateFrameworks/SettingsCellularUI.framework");
+  const c = cls("PSUICoreTelephonyDataCache");
+  if (c) { try { kept.cellularCache = c.new(); } catch (e) {} }
+  return kept.cellularCache || null;
 }
 function isCellularOn() {
   try {
-    const r = radiosPrefs();
-    if (r && has(r, "cellularDataEnabled")) return !!send(r, "cellularDataEnabled");
+    const d = cellularDetail();
+    if (d && has(d, "enabled")) return !!send(d, "enabled");
+    const cache = cellularCache();
+    if (cache && has(cache, "isCellularDataEnabled")) return !!send(cache, "isCellularDataEnabled");
   } catch (e) {}
   return kept.cellular === undefined ? false : !!kept.cellular;
 }
 function toggleCellular() {
   const target = !isCellularOn();
-  const r = radiosPrefs();
-  if (r && has(r, "setCellularDataEnabled:")) { send(r, "setCellularDataEnabled:", target); kept.cellular = target; return; }
-  const plan = cls("CTCellularDataPlan");
-  if (plan && has(plan, "setCellularDataPlanEnabled:")) { send(plan, "setCellularDataPlanEnabled:", target); kept.cellular = target; return; }
-  log(TAG, "蜂窝数据接口不可用");
+  const d = cellularDetail();
+  if (d && has(d, "setEnabled:")) {
+    send(d, "setEnabled:", target); kept.cellular = target;
+    log(TAG, "蜂窝 route PSCellularDataSettingsDetail ->", target); return;
+  }
+  const cache = cellularCache();
+  if (cache && has(cache, "setCellularDataEnabled:")) {
+    send(cache, "setCellularDataEnabled:", target); kept.cellular = target;
+    log(TAG, "蜂窝 route PSUICoreTelephonyDataCache ->", target); return;
+  }
+  loadBundleOnce("/System/Library/PrivateFrameworks/Preferences.framework");
+  const rc = cls("RadiosPreferences");
+  if (rc) {
+    kept.radios = kept.radios || rc.new();
+    if (kept.radios && has(kept.radios, "setCellularDataEnabled:")) {
+      send(kept.radios, "setCellularDataEnabled:", target); kept.cellular = target;
+      log(TAG, "蜂窝 route RadiosPreferences ->", target); return;
+    }
+  }
+  log(TAG, "蜂窝数据接口不可用，打开设置页");
+  hidePanel();
+  after(0.08, () => openSettingsPage("MOBILE_DATA_SETTINGS_ID"));
+}
+function hotspotVC() {
+  if (kept.hotspotVC) return kept.hotspotVC;
+  loadBundleOnce("/System/Library/ControlCenter/Bundles/ConnectivityModule.bundle");
+  const c = cls("CCUIConnectivityHotspotViewController");
+  if (c) { try { kept.hotspotVC = c.new(); } catch (e) {} }
+  return kept.hotspotVC || null;
 }
 function isHotspotOn() {
   try {
-    const w = shared("SBWiFiManager");
-    if (w && has(w, "tetheringEnabled")) return !!send(w, "tetheringEnabled");
-    if (w && has(w, "isTetheringEnabled")) return !!send(w, "isTetheringEnabled");
+    const vc = hotspotVC();
+    if (vc && has(vc, "isDiscoverable")) return !!send(vc, "isDiscoverable");
+    if (vc && has(vc, "discoverable")) return !!send(vc, "discoverable");
   } catch (e) {}
   return !!kept.hotspot;
 }
 function toggleHotspot() {
   const target = !isHotspotOn();
+  const vc = hotspotVC();
+  if (vc && has(vc, "_toggleState")) {
+    send(vc, "_toggleState"); kept.hotspot = target;
+    log(TAG, "热点 route CCUIConnectivityHotspotViewController ->", target); return;
+  }
+  loadBundleOnce("/System/Library/PreferenceBundles/WirelessModemSettings.bundle");
+  const mm = cls("MISManager");
+  const mgr = mm && has(mm, "sharedManager") ? send(mm, "sharedManager") : null;
+  if (mgr && has(mgr, "setState:")) {
+    send(mgr, "setState:", target ? 1023 : 1022); kept.hotspot = target;
+    log(TAG, "热点 route MISManager ->", target); return;
+  }
   const w = shared("SBWiFiManager");
-  if (w && has(w, "setTetheringEnabled:")) { send(w, "setTetheringEnabled:", target); kept.hotspot = target; return; }
-  const tm = shared("NETetheringManager");
-  if (tm && has(tm, "setTetheringEnabled:")) { send(tm, "setTetheringEnabled:", target); kept.hotspot = target; return; }
-  log(TAG, "个人热点接口不可用");
+  if (w && has(w, "setTetheringEnabled:")) {
+    send(w, "setTetheringEnabled:", target); kept.hotspot = target;
+    log(TAG, "热点 route SBWiFiManager ->", target); return;
+  }
+  log(TAG, "个人热点接口不可用，打开设置页");
+  hidePanel();
+  after(0.08, () => openSettingsPage("INTERNET_TETHERING"));
 }
 function isNightShiftOn() { return !!kept.nightshift; }
 function toggleNightShift() {
@@ -634,16 +694,56 @@ function toggleNightShift() {
   }
   log(TAG, "夜览接口不可用");
 }
+function screenRecorder() {
+  loadBundleOnce("/System/Library/Frameworks/ReplayKit.framework");
+  const c = cls("RPScreenRecorder");
+  if (c && has(c, "sharedRecorder")) return send(c, "sharedRecorder");
+  return null;
+}
+function isRecordingOn() {
+  try {
+    const r = screenRecorder();
+    if (r && has(r, "isRecording")) return !!send(r, "isRecording");
+    if (r && has(r, "recording")) return !!send(r, "recording");
+  } catch (e) {}
+  return !!kept.record;
+}
 function toggleScreenRecord() {
-  const ctrl = shared("SBScreenRecordingController");
-  if (ctrl) {
-    for (const sel of ["toggleScreenRecording", "_toggleRecording", "toggleRecording"]) {
-      if (has(ctrl, sel)) { send(ctrl, sel); kept.record = !kept.record; return; }
+  const target = !isRecordingOn();
+  loadBundleOnce("/System/Library/ControlCenter/Bundles/ReplayKitModule.bundle");
+  for (const name of ["CCUIRecordScreenShortcut", "RPControlCenterModule"]) {
+    const c = cls(name);
+    if (!c) continue;
+    kept.recordShortcut = kept.recordShortcut || c.new();
+    const sc = kept.recordShortcut;
+    if (sc && has(sc, "_toggleState")) {
+      send(sc, "_toggleState"); kept.record = target;
+      log(TAG, "录屏 route", name, "->", target); return;
     }
-    if (kept.record && has(ctrl, "stopRecording")) { send(ctrl, "stopRecording"); kept.record = false; return; }
-    if (!kept.record && has(ctrl, "startRecording")) { send(ctrl, "startRecording"); kept.record = true; return; }
+    if (sc && target && has(sc, "_startRecording")) { send(sc, "_startRecording"); kept.record = true; log(TAG, "录屏 route", name, "_startRecording"); return; }
+    if (sc && !target && has(sc, "_stopRecording")) { send(sc, "_stopRecording"); kept.record = false; log(TAG, "录屏 route", name, "_stopRecording"); return; }
   }
-  log(TAG, "屏幕录制接口不可用");
+  const cc = cls("RPControlCenterClient");
+  const client = cc && has(cc, "sharedInstance") ? send(cc, "sharedInstance") : null;
+  if (client && target && has(client, "startRecordingWithHandler:")) {
+    send(client, "startRecordingWithHandler:", null); kept.record = true;
+    log(TAG, "录屏 route RPControlCenterClient start"); return;
+  }
+  if (client && !target && has(client, "stopCurrentSession:")) {
+    send(client, "stopCurrentSession:", null); kept.record = false;
+    log(TAG, "录屏 route RPControlCenterClient stop"); return;
+  }
+  const r = screenRecorder();
+  if (r && target && has(r, "startRecordingWithHandler:")) {
+    send(r, "startRecordingWithHandler:", null); kept.record = true;
+    log(TAG, "录屏 route RPScreenRecorder start"); return;
+  }
+  if (r && !target && has(r, "stopRecordingAndSaveToCameraRoll:")) {
+    send(r, "stopRecordingAndSaveToCameraRoll:", true); kept.record = false;
+    log(TAG, "录屏 route RPScreenRecorder stop"); return;
+  }
+  log(TAG, "屏幕录制接口不可用，打开控制中心");
+  openControlCenter();
 }
 function runSleepScene() {
   setDND(true); setLowPower(true); setSilent(true); setBrightnessLevel(0.15);
@@ -747,7 +847,7 @@ const REGISTRY = {
   play:      { title: "播/停", icon: "playpause.fill", fn: () => send(shared("SBMediaController"), "togglePlayPauseForEventSource:", 0), keepOpen: true },
   next:      { title: "下一曲", icon: "forward.fill", fn: () => send(shared("SBMediaController"), "changeTrack:eventSource:", 1, 0), keepOpen: true },
   prev:      { title: "上一曲", icon: "backward.fill", fn: () => send(shared("SBMediaController"), "changeTrack:eventSource:", -1, 0), keepOpen: true },
-  record:    { title: "录屏", icon: "record.circle", fn: toggleScreenRecord, keepOpen: true },
+  record:    { title: "录屏", icon: "record.circle", fn: toggleScreenRecord, active: isRecordingOn },
   scene_sleep:{ title: "睡眠场景", icon: "bed.double.fill", fn: runSleepScene, keepOpen: true },
   scene_day: { title: "日常场景", icon: "sunrise.fill", fn: runDayScene, keepOpen: true },
 
