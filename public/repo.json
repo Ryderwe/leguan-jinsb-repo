@@ -27,12 +27,12 @@
   {
    "id": "com.leguan.jinsb.notifshield",
    "name": "通知降噪与锁屏隐私盾 · NotifShield",
-   "version": "1.0.0",
+   "version": "1.1.0",
    "author": "樂樂觀",
-   "description": "纯本地按关键词/App 静音营销通知，并在锁屏时自动隐藏指定 App 或验证码/资金类敏感通知预览。支持「仅记录日志」试运行，零联网。",
+   "description": "v1.1.0：All-in 升级！支持按 App 中文/英文名直接匹配（免查 Bundle ID）、重复通知防轰炸去重、定时夜间静音时段、正则关键词开关与中英双语界面（Auto/中文/English），纯本地零联网。",
    "section": "02 锁屏与通知",
-   "file": "packages/com.leguan.jinsb.notifshield-1.0.0.json",
-   "sha256": "52c0f61c3f52b889dbd061d9b0f8cbf2abbb9171cfa06990f490aee0b218279d"
+   "file": "packages/com.leguan.jinsb.notifshield-1.1.0.json",
+   "sha256": "96a47b7240a5f8d59781ab921b084d3399787e8622b836517c2cb6a46fb087fa"
   }
  ],
  "icon": "https://raw.githubusercontent.com/Ryderwe/leguan-jinsb-repo/main/public/icon.png"
