@@ -16,13 +16,13 @@
   {
    "id": "com.leguan.jinsb.edgequickpanel",
    "name": "侧边全能效率面板 · EdgeQuickPanel",
-   "version": "1.7.2",
+   "version": "1.7.3",
    "author": "樂樂觀",
-   "description": "v1.7.2 (DEV)：修复隐藏动画缩放（0.94）未复位导致面板左右/底部边距不对称的问题（每次排版前强制重置 transform 并同步 card/contentView 尺寸）。",
+   "description": "v1.7.3 (DEV)：秒开性能优化！未启用「双击把手」时不再等待 0.35s 双击判定；打开面板时复用已构建的玻璃视图与按钮，仅刷新开关状态与电量，告别 1 秒卡顿！",
    "section": "08 效率与手势",
    "only": "bar",
-   "file": "packages/com.leguan.jinsb.edgequickpanel-1.7.2.json",
-   "sha256": "7eb5849e4ecbdfa68cfdd44d7616ec629f3eb7d7b400355cdb7f86ffa8f8faf8"
+   "file": "packages/com.leguan.jinsb.edgequickpanel-1.7.3.json",
+   "sha256": "f1209b18e05bdc217475c4dba35394af9e24ce647fcb8ca01052e0e24ea47786"
   },
   {
    "id": "com.leguan.jinsb.notifshield",

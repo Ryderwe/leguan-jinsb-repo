@@ -7,7 +7,7 @@
 // Zero ObjC blocks (uses SBFloatingDockController target/action + UIView beginAnimations).
 
 const TAG = "[EdgeQuickPanel]";
-const VERSION = "1.7.2";
+const VERSION = "1.7.3";
 
 const TAB_KEYS = ["all", "toggles", "actions", "apps"];
 const SLOT_KEYS = ["q1", "q2", "q3", "q4", "q5"];
@@ -19,6 +19,8 @@ let autoHidden = false;
 let pickerMode = false;
 let pickerSlot = "q1";
 let pickerApps = [];
+let panelBuilt = false;
+let tapGR = null, dtapGR = null;
 
 function isEn() {
   const opt = String(pref("lang") || "Auto").trim();
@@ -1174,6 +1176,7 @@ function buildPanelButtons() {
 
   refreshActiveColors();
   placePanel();
+  panelBuilt = true;
 }
 
 function placeHandle(y) {
@@ -1241,7 +1244,18 @@ function showPanel() {
   idleId++;
   nubbed = false;
   tick();
-  buildPanelButtons();
+  if (!panelBuilt || pickerMode) {
+    pickerMode = false;
+    buildPanelButtons();
+  } else {
+    // Instant open: reuse already-built views & gestures, only refresh toggle states + sliders + position!
+    refreshActiveColors();
+    try {
+      updateSliderVisual("bri", getCurrentBrightness());
+      updateSliderVisual("vol", getCurrentVolume());
+    } catch (e) {}
+    placePanel();
+  }
   placeHandle(handleY);
   ui.card.setHidden_(false);
   ui.shade.setUserInteractionEnabled_(true);
@@ -1371,10 +1385,12 @@ function build() {
 
   ui.haptic = make("UIImpactFeedbackGenerator").initWithStyle_(1);
 
-  const tapG = addGesture("UITapGestureRecognizer", "tap", ui.handle);
-  const dtapG = addGesture("UITapGestureRecognizer", "dbltap", ui.handle);
-  send(dtapG, "setNumberOfTapsRequired:", 2);
-  send(tapG, "requireGestureRecognizerToFail:", dtapG);
+  tapGR = addGesture("UITapGestureRecognizer", "tap", ui.handle);
+  if (pref("enableDoubleTap") === true) {
+    dtapGR = addGesture("UITapGestureRecognizer", "dbltap", ui.handle);
+    send(dtapGR, "setNumberOfTapsRequired:", 2);
+    send(tapGR, "requireGestureRecognizerToFail:", dtapGR);
+  }
   const lpG = addGesture("UILongPressGestureRecognizer", "longpress", ui.handle);
   send(lpG, "setMinimumPressDuration:", 0.45);
   addGesture("UIPanGestureRecognizer", "pan", ui.handle);
@@ -1590,6 +1606,7 @@ onSwitch(enabled => {
 
 onPrefs(() => {
   if (!ui) return;
+  panelBuilt = false;
   placeHandle(handleY);
   applyHandleTheme();
   applyAlpha();
