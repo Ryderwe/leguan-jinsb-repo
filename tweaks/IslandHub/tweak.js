@@ -1,4 +1,4 @@
-// IslandHub v1.0.0 for jinsb (iOS 27)
+// IslandHub v1.0.1 for jinsb (iOS 27)
 // Tap the Dynamic Island (when idle) to expand a liquid-glass info card:
 // status row, now playing, quick toggles, brightness/volume, recent apps,
 // storage & uptime. A little pet lives on the island. Pure local, no network.
@@ -7,7 +7,7 @@
 // activities keep their native tap when the island is compact/expanded.
 
 const TAG = "[IslandHub]";
-const VERSION = "1.0.0";
+const VERSION = "1.0.1";
 const TARGET = "SBFloatingDockController";
 const ACTION = "handlePresentFloatingDockHoverGesture:";
 const PREFIX = "ih.";
@@ -351,8 +351,11 @@ function findIsland() {
   }
   return false;
 }
+let lastIslandScan = 0;
 function refreshIslandRect() {
   let r = null;
+  if (!islandView && Date.now() - lastIslandScan < 5000 && islandRect) return islandRect;
+  lastIslandScan = Date.now();
   if (findIsland()) {
     const conv = send(islandView, "convertRect:toView:", send(islandView, "bounds"), null);
     if (Array.isArray(conv) && conv[2] > 40 && conv[3] > 20) r = conv;
@@ -616,14 +619,18 @@ function showCard() {
   ui.card.setTransform_([1, 0, 0, 1, 0, 0]);
   ui.card.setFrame_(islandRect.slice());
   ui.card.layer().setCornerRadius_(islandRect[3] / 2);
-  ui.black.setFrame_([0, 0, cardW, cardH]);
+  ui.black.setFrame_(islandRect.slice());
+  ui.black.layer().setCornerRadius_(islandRect[3] / 2);
   ui.black.setAlpha_(0.92);
+  ui.black.setHidden_(false);
   ui.content.setAlpha_(0);
   ui.card.setHidden_(false);
   ui.shade.setUserInteractionEnabled_(true);
   animate(0.38, () => {
     ui.card.setFrame_(cardFinalFrame());
     ui.card.layer().setCornerRadius_(36);
+    ui.black.setFrame_(cardFinalFrame());
+    ui.black.layer().setCornerRadius_(36);
     ui.black.setAlpha_(0);
     ui.content.setAlpha_(1);
     ui.shade.setAlpha_(0.18);
@@ -641,6 +648,8 @@ function hideCard() {
   animate(0.32, () => {
     ui.card.setFrame_(islandRect.slice());
     ui.card.layer().setCornerRadius_(islandRect[3] / 2);
+    ui.black.setFrame_(islandRect.slice());
+    ui.black.layer().setCornerRadius_(islandRect[3] / 2);
     ui.black.setAlpha_(0.92);
     ui.content.setAlpha_(0);
     ui.shade.setAlpha_(0);
@@ -648,6 +657,7 @@ function hideCard() {
   after(0.34, () => {
     if (!isOpen) {
       ui.card.setHidden_(true);
+      ui.black.setHidden_(true);
       ui.shade.setUserInteractionEnabled_(false);
     }
   });
@@ -691,8 +701,8 @@ function petStateEmoji() {
   const bat = readBattery();
   const hour = new Date().getHours();
   if (isDNDOn() || hour >= 23 || hour < 6) return "💤";
-  const song = readNowPlaying();
-  if (song && song.playing) return "🎵";
+  const mc = shared("SBMediaController");
+  if (mc && send(mc, "isPlaying")) return "🎵";
   if (bat.charging) return "⚡";
   if (bat.pct >= 0 && bat.pct <= 20) return "🪫";
   return "";
@@ -754,7 +764,7 @@ function build() {
 
   const window = make("SBFTouchPassThroughWindow").call("initWithWindowScene:role:debugName:", scene, null, "IslandHub");
   window.setFrame_([0, 0, W, H]);
-  window.setWindowLevel_(2000);
+  window.setWindowLevel_(1600);
   window.setBackgroundColor_(color("clearColor"));
   window.setHidden_(false);
   whenGone(window, "setHidden:", 1);
@@ -772,11 +782,13 @@ function build() {
   ui.card.layer().setCornerRadius_(36);
   ui.card.setHidden_(true);
   ui.content = ui.card.contentView();
+  window.addSubview_(ui.card);
   ui.black = make("UIView").initWithFrame_([0, 0, 10, 10]);
   ui.black.setBackgroundColor_(color("blackColor"));
   ui.black.setUserInteractionEnabled_(false);
-  ui.card.addSubview_(ui.black);
-  window.addSubview_(ui.card);
+  ui.black.setHidden_(true);
+  ui.black.setClipsToBounds_(true);
+  window.addSubview_(ui.black);
 
   ui.tapZone = make("UIView").initWithFrame_([W / 2 - 62, 11, 125, 37]);
   ui.tapZone.setBackgroundColor_(color("clearColor"));
@@ -909,4 +921,21 @@ try {
     });
 } catch (e) { log(TAG, "CoverSheet hook 失败", String(e)); }
 
-build();
+try {
+  onSwitch(enabled => {
+    if (!ui) return;
+    if (!enabled && isOpen) hideCard();
+    ui.window.setHidden_(!enabled || locked || landscape);
+    log(TAG, enabled ? "已启用" : "已隐藏");
+  });
+  onPrefs(() => {
+    if (!ui) return;
+    ui.pet.setText_(PETS[String(pref("petKind") || "小猫")] || "🐱");
+    petX = null;
+    syncVisibility();
+    if (isOpen) { buildCard(); ui.card.setFrame_(cardFinalFrame()); }
+  });
+} catch (e) {}
+after(1.0, () => {
+  try { build(); } catch (e) { log(TAG, "build 失败", String(e && e.stack || e)); }
+});
