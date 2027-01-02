@@ -1,11 +1,11 @@
 {
   "id": "com.leguan.jinsb.edgequickpanel",
   "name": "侧边全能效率面板 · EdgeQuickPanel",
-  "version": "1.5.0",
+  "version": "1.5.1",
   "author": "樂樂觀",
   "section": "08 效率与手势",
   "only": "bar",
-  "description": "v1.5.0：全都要！新增把手双击/长按隐藏手势（锁屏/截屏/手电筒/清后台/控制中心）、指定 App 自动隐藏把手、面板弹出位置（贴把手/居中/底部单手）与动画速度、滑块实时百分比显示及一键重置布局按钮，全部带独立开关！完整保留 v1.4.0 全部功能与中英双语。",
+  "description": "v1.5.1：修复锁屏后重新亮屏/解锁把手消失的 Bug（实时同步系统 isUILocked 状态 + 补充亮屏/解锁恢复回调）。完整保留 v1.5.0 全部功能与中英双语。",
   "prefs": [
     { "kind": "note", "title": "── 语言 / Language ──" },
     { "key": "lang", "title": "界面语言 / Language", "kind": "choice", "options": ["Auto", "中文", "English"], "default": "Auto" },

@@ -7,7 +7,7 @@
 // Zero ObjC blocks (uses SBFloatingDockController target/action + UIView beginAnimations).
 
 const TAG = "[EdgeQuickPanel]";
-const VERSION = "1.5.0";
+const VERSION = "1.5.1";
 
 const TAB_KEYS = ["all", "toggles", "actions", "apps"];
 const TOGGLE_IDS = new Set(["wifi", "bt", "dark", "lowpower", "flash", "rotate", "dnd", "silent", "airplane", "awake"]);
@@ -1052,6 +1052,28 @@ function hidePanel() {
   startIdle();
 }
 
+function readRealLocked() {
+  try {
+    const lsm = shared("SBLockScreenManager");
+    if (lsm && has(lsm, "isUILocked")) return !!lsm.isUILocked();
+  } catch (e) {}
+  return locked;
+}
+
+function syncLockedState(force) {
+  const real = readRealLocked();
+  if (force || real !== locked) {
+    const wasLocked = locked;
+    locked = real;
+    if (locked && isOpen) hidePanel();
+    if (wasLocked && !locked && ui) {
+      applyAlpha();
+      placeHandle(handleY);
+    }
+    updateVisibility();
+  }
+}
+
 function updateVisibility() {
   if (!ui) return;
   ui.window.setHidden_(!on || locked || landscape || (autoHidden && !isOpen));
@@ -1118,8 +1140,11 @@ function build() {
   addGesture("UIPanGestureRecognizer", "pan", ui.handle);
   addGesture("UITapGestureRecognizer", "shade", ui.shade);
 
-  every(2.5, () => {
-    if (!on || locked || !ui) return;
+  every(1.0, () => {
+    if (!ui) return;
+    // Always re-sync real lock state first (never stay stuck hidden after unlock!)
+    syncLockedState(false);
+    if (!on || locked) return;
     const hide = isCurrentAppAutoHidden();
     if (hide !== autoHidden) {
       autoHidden = hide;
@@ -1241,17 +1266,37 @@ hook(TARGET, ACTION, (self, orig, g) => {
 
 if (cls("SBLockScreenManager")) {
   hook("SBLockScreenManager", "lockUIFromSource:withOptions:", (self, orig, src, opts) => {
+    const r = orig();
     locked = true;
     if (isOpen) hidePanel();
     updateVisibility();
-    return orig();
+    after(0.4, () => syncLockedState(false));
+    return r;
   });
   hook("SBLockScreenManager", "_finishUIUnlockFromSource:withOptions:", (self, orig, src, opts) => {
     const r = orig();
     locked = false;
+    autoHidden = false;
+    if (ui) {
+      applyAlpha();
+      placeHandle(handleY);
+    }
     updateVisibility();
+    after(0.25, () => syncLockedState(true));
     return r;
   });
+}
+if (cls("SBCoverSheetPresentationManager")) {
+  try {
+    const cspm = shared("SBCoverSheetPresentationManager", "sharedInstanceForMainDisplay");
+    if (cspm && has(cspm, "setCoverSheetPresented:animated:withCompletion:")) {
+      hook("SBCoverSheetPresentationManager", "setCoverSheetPresented:animated:withCompletion:", (self, orig, pres, anim, comp) => {
+        const r = orig();
+        after(0.15, () => syncLockedState(true));
+        return r;
+      });
+    }
+  } catch (e) {}
 }
 
 onSwitch(enabled => {
