@@ -1,4 +1,4 @@
-// EdgeQuickPanel v1.9.1 for jinsb (iOS 27)
+// EdgeQuickPanel v1.9.2 for jinsb (iOS 27)
 // DIY frosted-glass edge handle & quick control panel in SpringBoard.
 // Features: custom grid layout (columns/width/tileHeight/radius/accent/order),
 // live toggle highlight state, 26+ built-in actions, direct Shortcuts runner (`shortcut:Name`),
@@ -7,7 +7,7 @@
 // Zero ObjC blocks (uses SBFloatingDockController target/action + UIView beginAnimations).
 
 const TAG = "[EdgeQuickPanel]";
-const VERSION = "1.9.1";
+const VERSION = "1.9.2";
 
 const TAB_KEYS = ["all", "toggles", "actions", "apps"];
 const SLOT_KEYS = ["q1", "q2", "q3", "q4", "q5"];
@@ -607,8 +607,26 @@ function cellularCache() {
   if (c) { try { kept.cellularCache = c.new(); } catch (e) {} }
   return kept.cellularCache || null;
 }
+function cellularVC() {
+  if (kept.cellularVC) return kept.cellularVC;
+  loadBundleOnce("/System/Library/ControlCenter/Bundles/ConnectivityModule.bundle");
+  const c = cls("CCUIConnectivityCellularDataViewController");
+  if (c) {
+    try {
+      kept.cellularVC = c.new();
+      if (kept.cellularVC && has(kept.cellularVC, "startObservingStateChanges")) send(kept.cellularVC, "startObservingStateChanges");
+    } catch (e) {}
+  }
+  return kept.cellularVC || null;
+}
 function isCellularOn() {
   try {
+    const vc = cellularVC();
+    if (vc) {
+      if (has(vc, "_updateState")) send(vc, "_updateState");
+      if (has(vc, "enabled")) return !!send(vc, "enabled");
+      if (has(vc, "isEnabled")) return !!send(vc, "isEnabled");
+    }
     const d = cellularDetail();
     if (d && has(d, "enabled")) return !!send(d, "enabled");
     const cache = cellularCache();
@@ -618,25 +636,23 @@ function isCellularOn() {
 }
 function toggleCellular() {
   const target = !isCellularOn();
+  const vc = cellularVC();
+  if (vc && has(vc, "_toggleState")) {
+    send(vc, "_toggleState"); kept.cellular = target;
+    log(TAG, "蜂窝 route CCUIConnectivityCellularDataViewController ->", target); return;
+  }
+  let fired = false;
   const d = cellularDetail();
-  if (d && has(d, "setEnabled:")) {
-    send(d, "setEnabled:", target); kept.cellular = target;
-    log(TAG, "蜂窝 route PSCellularDataSettingsDetail ->", target); return;
-  }
+  if (d && has(d, "setEnabled:")) { send(d, "setEnabled:", target); fired = true; log(TAG, "蜂窝 route PSCellularDataSettingsDetail ->", target); }
   const cache = cellularCache();
-  if (cache && has(cache, "setCellularDataEnabled:")) {
-    send(cache, "setCellularDataEnabled:", target); kept.cellular = target;
-    log(TAG, "蜂窝 route PSUICoreTelephonyDataCache ->", target); return;
-  }
+  if (cache && has(cache, "setCellularDataEnabled:")) { send(cache, "setCellularDataEnabled:", target); fired = true; log(TAG, "蜂窝 route PSUICoreTelephonyDataCache ->", target); }
   loadBundleOnce("/System/Library/PrivateFrameworks/Preferences.framework");
   const rc = cls("RadiosPreferences");
   if (rc) {
     kept.radios = kept.radios || rc.new();
-    if (kept.radios && has(kept.radios, "setCellularDataEnabled:")) {
-      send(kept.radios, "setCellularDataEnabled:", target); kept.cellular = target;
-      log(TAG, "蜂窝 route RadiosPreferences ->", target); return;
-    }
+    if (kept.radios && has(kept.radios, "setCellularDataEnabled:")) { send(kept.radios, "setCellularDataEnabled:", target); fired = true; log(TAG, "蜂窝 route RadiosPreferences ->", target); }
   }
+  if (fired) { kept.cellular = target; return; }
   log(TAG, "蜂窝数据接口不可用，打开设置页");
   hidePanel();
   after(0.08, () => openSettingsPage("MOBILE_DATA_SETTINGS_ID"));

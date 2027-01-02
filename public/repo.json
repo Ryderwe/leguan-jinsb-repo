@@ -16,13 +16,13 @@
   {
    "id": "com.leguan.jinsb.edgequickpanel",
    "name": "侧边全能效率面板 · EdgeQuickPanel",
-   "version": "1.9.1",
+   "version": "1.9.2",
    "author": "樂樂觀",
-   "description": "v1.9.1 (DEV)：修复蜂窝/热点/录屏（夜览已实测有效）——蜂窝改走 PSCellularDataSettingsDetail、热点改走控制中心 CCUIConnectivityHotspotViewController、录屏改走 ReplayKitModule 的 CCUIRecordScreenShortcut，均带多路兜底与日志；录屏改为先关面板再触发。含 v1.9.0 全部优化：横屏同步、电量/最近刷新、布局保滚动、面板限高可滚、自动隐藏可视化多选、收藏不限量、横滑与长按磁贴、睡眠/日常场景、清后台二次确认。",
+   "description": "v1.9.2 (DEV)：蜂窝改走控制中心 CCUIConnectivityCellularDataViewController（与已实测有效的热点同路线），兜底 PSCellularDataSettingsDetail/PSUICoreTelephonyDataCache/RadiosPreferences 全路齐发；热点/录屏/夜览已真机实测有效。含 v1.9.0 全部优化：横屏同步、电量/最近刷新、布局保滚动、面板限高可滚、自动隐藏可视化多选、收藏不限量、横滑与长按磁贴、睡眠/日常场景、清后台二次确认。",
    "section": "08 效率与手势",
    "only": "bar",
-   "file": "packages/com.leguan.jinsb.edgequickpanel-1.9.1.json",
-   "sha256": "4938995797c4ca7079c3c6862459da9592bbba16716a9238990227c085c8cefd"
+   "file": "packages/com.leguan.jinsb.edgequickpanel-1.9.2.json",
+   "sha256": "8528850600adada29ad090622f42bb4cba6820ebf38c7a5841492b3a0872df27"
   },
   {
    "id": "com.leguan.jinsb.notifshield",
