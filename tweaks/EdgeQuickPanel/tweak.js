@@ -7,7 +7,7 @@
 // Zero ObjC blocks (uses SBFloatingDockController target/action + UIView beginAnimations).
 
 const TAG = "[EdgeQuickPanel]";
-const VERSION = "1.6.4";
+const VERSION = "1.6.5";
 
 const TAB_KEYS = ["all", "toggles", "actions", "apps"];
 const TOGGLE_IDS = new Set(["wifi", "bt", "dark", "lowpower", "flash", "rotate", "dnd", "silent", "airplane", "awake"]);
@@ -55,17 +55,18 @@ function handleHeightVal() {
 
 function glassFrostVal() {
   const v = Number(pref("glassOpacity"));
-  return clamp((isNaN(v) ? 50 : v) / 100, 0.15, 0.85);
+  return clamp((isNaN(v) ? 0 : v) / 100, 0, 0.60);
 }
 
 function makeGlassEffect(clearMode) {
-  const frost = glassFrostVal();
+  const tint = glassFrostVal();
   try {
     const ge = cls("UIGlassEffect");
     if (ge) {
       let eff = null;
       if (has(ge, "effectWithStyle:")) {
-        eff = ge.call("effectWithStyle:", 0);
+        // 1 = ClearGlass (true crystal optical refraction), 0 = Regular LiquidGlass
+        eff = ge.call("effectWithStyle:", clearMode ? 1 : 0);
       } else if (has(ge, "effect")) {
         eff = ge.call("effect");
       }
@@ -73,9 +74,14 @@ function makeGlassEffect(clearMode) {
         try { if (has(eff, "setInteractive:")) send(eff, "setInteractive:", true); } catch (e) {}
         try {
           if (has(eff, "setTintColor:")) {
-            const ta = clamp(clearMode ? frost * 0.68 : frost * 0.82, 0.12, 0.72);
-            const t = color("systemBackgroundColor").call("colorWithAlphaComponent:", ta);
-            send(eff, "setTintColor:", t);
+            // Only apply subtle neutral white tint when user explicitly dials glassOpacity > 0
+            // Never use systemBackgroundColor (pure black in Dark Mode muddies the glass!)
+            if (tint > 0.01) {
+              const t = color("whiteColor").call("colorWithAlphaComponent:", tint);
+              send(eff, "setTintColor:", t);
+            } else {
+              send(eff, "setTintColor:", null);
+            }
           }
         } catch (e) {}
         return eff;
@@ -94,19 +100,16 @@ function themeColors() {
   const th = String(pref("panelTheme") || "LiquidGlass");
   if (th === "LiquidGlass" || th === "ClearGlass") {
     const isClear = th === "ClearGlass";
-    const frost = glassFrostVal();
-    const cardA = clamp(isClear ? frost * 0.68 : frost * 0.88, 0.12, 0.78);
-    const tileA = clamp(cardA + 0.16, 0.28, 0.82);
     return {
       dark: null,
       isLiquid: true,
       isClear,
-      cardBg: color("systemBackgroundColor").call("colorWithAlphaComponent:", cardA),
-      tileBg: color("systemBackgroundColor").call("colorWithAlphaComponent:", tileA),
+      cardBg: color("clearColor"),
+      tileBg: color("systemBackgroundColor").call("colorWithAlphaComponent:", isClear ? 0.36 : 0.44),
       fg: color("labelColor"),
       sub: color("secondaryLabelColor"),
-      sep: color("separatorColor"),
-      track: color("systemBackgroundColor").call("colorWithAlphaComponent:", clamp(cardA + 0.10, 0.24, 0.75)),
+      sep: color("whiteColor").call("colorWithAlphaComponent:", 0.24),
+      track: color("systemBackgroundColor").call("colorWithAlphaComponent:", isClear ? 0.32 : 0.38),
       showBlur: true,
     };
   }

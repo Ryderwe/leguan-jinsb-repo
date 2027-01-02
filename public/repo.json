@@ -16,13 +16,13 @@
   {
    "id": "com.leguan.jinsb.edgequickpanel",
    "name": "侧边全能效率面板 · EdgeQuickPanel",
-   "version": "1.6.4",
+   "version": "1.6.5",
    "author": "樂樂觀",
-   "description": "v1.6.4 (DEV)：彻底移除内部多余黑色底板（frostView），还原满屏圆角原生 Liquid Glass 液态玻璃通透背景，保留全部按钮底色与功能。",
+   "description": "v1.6.5 (DEV)：去除深色模式纯黑染色，还原真 iOS 26/27 无染色 Liquid Glass 液态玻璃折射（ClearGlass 回归纯净 style 1）；玻璃染色滑块范围调整为 0%–60%（默认 0% 纯玻璃）。",
    "section": "08 效率与手势",
    "only": "bar",
-   "file": "packages/com.leguan.jinsb.edgequickpanel-1.6.4.json",
-   "sha256": "d5224a883e5f0695cce191c07c835c9571ca9dde28cf74c17de9288ab6ea65c9"
+   "file": "packages/com.leguan.jinsb.edgequickpanel-1.6.5.json",
+   "sha256": "fbcb86e2dd766b3a0c1858afbd01e24a8729b757f12ab9dd716ece3995a2a10d"
   },
   {
    "id": "com.leguan.jinsb.notifshield",
