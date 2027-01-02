@@ -1,11 +1,11 @@
 {
   "id": "com.leguan.jinsb.edgemusic",
   "name": "侧边栏音乐播放器 · EdgeMusic",
-  "version": "1.4.0",
+  "version": "1.4.1",
   "author": "樂樂觀",
   "section": "08 效率与手势",
   "only": "bar",
-  "description": "v1.4.0：正式接入酷狗音乐歌词与封面源！并发检索 QQ 音乐 / 网易云 / 酷狗三平台（最多 8 个最佳候选），支持偏好切换（QQ优先 / 网易云优先 / 酷狗优先）与手动点选记住。",
+  "description": "v1.4.1 (DEV)：修复锁屏后重新亮屏/解锁把手消失的 Bug（实时同步系统 isUILocked 状态 + 补充 CoverSheet 遮罩收起恢复回调）。完整保留 v1.4.0 三平台歌词与封面。",
   "prefs": [
     { "key": "side", "title": "把手停靠侧", "kind": "choice", "options": ["Left", "Right"], "default": "Left" },
     { "key": "enableLyrics", "title": "启用在线歌词与封面兜底（QQ / 网易云 / 酷狗 → lrclib）", "kind": "switch", "default": true },

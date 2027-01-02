@@ -5,24 +5,24 @@
   {
    "id": "com.leguan.jinsb.edgemusic",
    "name": "侧边栏音乐播放器 · EdgeMusic",
-   "version": "1.4.0",
+   "version": "1.4.1",
    "author": "樂樂觀",
-   "description": "v1.4.0：正式接入酷狗音乐歌词与封面源！并发检索 QQ 音乐 / 网易云 / 酷狗三平台（最多 8 个最佳候选），支持偏好切换（QQ优先 / 网易云优先 / 酷狗优先）与手动点选记住。",
+   "description": "v1.4.1 (DEV)：修复锁屏后重新亮屏/解锁把手消失的 Bug（实时同步系统 isUILocked 状态 + 补充 CoverSheet 遮罩收起恢复回调）。完整保留 v1.4.0 三平台歌词与封面。",
    "section": "08 效率与手势",
    "only": "bar",
-   "file": "packages/com.leguan.jinsb.edgemusic-1.4.0.json",
-   "sha256": "3a2a7343c42e1d91c656e98ff4a4e52dbcd75995c7c65e5508d141fd14e70951"
+   "file": "packages/com.leguan.jinsb.edgemusic-1.4.1.json",
+   "sha256": "66bb97f64664df6bedd228e0467ad7b786b8d12089f33b26bce2cb5e1dabceb5"
   },
   {
    "id": "com.leguan.jinsb.edgequickpanel",
    "name": "侧边全能效率面板 · EdgeQuickPanel",
-   "version": "1.6.0",
+   "version": "1.6.1",
    "author": "樂樂觀",
-   "description": "v1.6.0 (DEV)：新增 iOS 26/27 原生 Liquid Glass 液态玻璃主题（LiquidGlass / ClearGlass）与把手液态玻璃配色，支持高光玻璃边框与旧系统自动降级。完整保留 v1.5.1 全部修复与功能。",
+   "description": "v1.6.1 (DEV)：优化 ClearGlass 与 LiquidGlass 液态玻璃可读性，增加磨砂透底与按钮底色对比度，避免浅色壁纸下看不清文字。完整保留 v1.6.0 全部功能。",
    "section": "08 效率与手势",
    "only": "bar",
-   "file": "packages/com.leguan.jinsb.edgequickpanel-1.6.0.json",
-   "sha256": "a0eb9cf0055046439265a81d7ed03ec37d968b56734f10182890c928022e1091"
+   "file": "packages/com.leguan.jinsb.edgequickpanel-1.6.1.json",
+   "sha256": "92835d51cd280df2c78dd55d02f6e70cbf0b051b5b6116181964dcd0f6e52aaf"
   },
   {
    "id": "com.leguan.jinsb.notifshield",

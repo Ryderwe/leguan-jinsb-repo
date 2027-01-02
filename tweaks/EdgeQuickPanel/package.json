@@ -1,11 +1,11 @@
 {
   "id": "com.leguan.jinsb.edgequickpanel",
   "name": "侧边全能效率面板 · EdgeQuickPanel",
-  "version": "1.6.0",
+  "version": "1.6.1",
   "author": "樂樂觀",
   "section": "08 效率与手势",
   "only": "bar",
-  "description": "v1.6.0 (DEV)：新增 iOS 26/27 原生 Liquid Glass 液态玻璃主题（LiquidGlass / ClearGlass）与把手液态玻璃配色，支持高光玻璃边框与旧系统自动降级。完整保留 v1.5.1 全部修复与功能。",
+  "description": "v1.6.1 (DEV)：优化 ClearGlass 与 LiquidGlass 液态玻璃可读性，增加磨砂透底与按钮底色对比度，避免浅色壁纸下看不清文字。完整保留 v1.6.0 全部功能。",
   "prefs": [
     { "kind": "note", "title": "── 语言 / Language ──" },
     { "key": "lang", "title": "界面语言 / Language", "kind": "choice", "options": ["Auto", "中文", "English"], "default": "Auto" },

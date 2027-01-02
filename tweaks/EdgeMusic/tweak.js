@@ -7,7 +7,7 @@
 // - Multi-line centered synced lyrics window (3 / 5 / 7 lines, default 5)
 
 const TAG = "[EdgeMusic]";
-const VERSION = "1.4.0";
+const VERSION = "1.4.1";
 const TARGET = "SBFloatingDockController";
 const ACTION = "handlePresentFloatingDockHoverGesture:";
 const PREFIX = "emusic.";
@@ -1018,6 +1018,28 @@ function hidePanel() {
   startIdle();
 }
 
+function readRealLocked() {
+  try {
+    const lsm = shared("SBLockScreenManager");
+    if (lsm && has(lsm, "isUILocked")) return !!lsm.isUILocked();
+  } catch (e) {}
+  return locked;
+}
+
+function syncLockedState(force) {
+  const real = readRealLocked();
+  if (force || real !== locked) {
+    const wasLocked = locked;
+    locked = real;
+    if (locked && isOpen) hidePanel();
+    if (wasLocked && !locked && ui) {
+      applyAlpha();
+      placeHandle(handleY);
+    }
+    updateVisibility();
+  }
+}
+
 function updateVisibility() {
   if (!ui) return;
   ui.window.setHidden_(!on || locked || landscape);
@@ -1175,6 +1197,11 @@ function build() {
   addGesture("UIPanGestureRecognizer", "pan", ui.handle);
   addGesture("UITapGestureRecognizer", "shade", ui.shade);
 
+  every(1.0, () => {
+    if (!ui) return;
+    syncLockedState(false);
+  });
+
   landscape = Number(send(sb(), "activeInterfaceOrientation")) >= 3;
   try {
     const lsm = shared("SBLockScreenManager");
@@ -1246,17 +1273,36 @@ hook(TARGET, ACTION, (self, orig, g) => {
 
 if (cls("SBLockScreenManager")) {
   hook("SBLockScreenManager", "lockUIFromSource:withOptions:", (self, orig, src, opts) => {
+    const r = orig();
     locked = true;
     if (isOpen) hidePanel();
     updateVisibility();
-    return orig();
+    after(0.4, () => syncLockedState(false));
+    return r;
   });
   hook("SBLockScreenManager", "_finishUIUnlockFromSource:withOptions:", (self, orig, src, opts) => {
     const r = orig();
     locked = false;
+    if (ui) {
+      applyAlpha();
+      placeHandle(handleY);
+    }
     updateVisibility();
+    after(0.25, () => syncLockedState(true));
     return r;
   });
+}
+if (cls("SBCoverSheetPresentationManager")) {
+  try {
+    const cspm = shared("SBCoverSheetPresentationManager", "sharedInstanceForMainDisplay");
+    if (cspm && has(cspm, "setCoverSheetPresented:animated:withCompletion:")) {
+      hook("SBCoverSheetPresentationManager", "setCoverSheetPresented:animated:withCompletion:", (self, orig, pres, anim, comp) => {
+        const r = orig();
+        after(0.15, () => syncLockedState(true));
+        return r;
+      });
+    }
+  } catch (e) {}
 }
 
 onSwitch(enabled => {

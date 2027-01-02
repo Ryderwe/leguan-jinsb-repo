@@ -7,7 +7,7 @@
 // Zero ObjC blocks (uses SBFloatingDockController target/action + UIView beginAnimations).
 
 const TAG = "[EdgeQuickPanel]";
-const VERSION = "1.6.0";
+const VERSION = "1.6.1";
 
 const TAB_KEYS = ["all", "toggles", "actions", "apps"];
 const TOGGLE_IDS = new Set(["wifi", "bt", "dark", "lowpower", "flash", "rotate", "dnd", "silent", "airplane", "awake"]);
@@ -59,7 +59,8 @@ function makeGlassEffect(clearMode) {
     if (ge) {
       let eff = null;
       if (has(ge, "effectWithStyle:")) {
-        eff = ge.call("effectWithStyle:", clearMode ? 1 : 0);
+        // Use regular liquid glass style (0) for readable frosted refraction
+        eff = ge.call("effectWithStyle:", 0);
       } else if (has(ge, "effect")) {
         eff = ge.call("effect");
       }
@@ -67,7 +68,7 @@ function makeGlassEffect(clearMode) {
         try { if (has(eff, "setInteractive:")) send(eff, "setInteractive:", true); } catch (e) {}
         try {
           if (has(eff, "setTintColor:")) {
-            const t = color("whiteColor").call("colorWithAlphaComponent:", clearMode ? 0.04 : 0.08);
+            const t = color("systemBackgroundColor").call("colorWithAlphaComponent:", clearMode ? 0.16 : 0.22);
             send(eff, "setTintColor:", t);
           }
         } catch (e) {}
@@ -91,12 +92,12 @@ function themeColors() {
       dark: null,
       isLiquid: true,
       isClear,
-      cardBg: color("whiteColor").call("colorWithAlphaComponent:", isClear ? 0.03 : 0.06),
-      tileBg: color("whiteColor").call("colorWithAlphaComponent:", isClear ? 0.14 : 0.18),
+      cardBg: color("systemBackgroundColor").call("colorWithAlphaComponent:", isClear ? 0.18 : 0.26),
+      tileBg: color("systemBackgroundColor").call("colorWithAlphaComponent:", isClear ? 0.34 : 0.42),
       fg: color("labelColor"),
       sub: color("secondaryLabelColor"),
-      sep: color("whiteColor").call("colorWithAlphaComponent:", 0.22),
-      track: color("whiteColor").call("colorWithAlphaComponent:", 0.18),
+      sep: color("separatorColor"),
+      track: color("systemBackgroundColor").call("colorWithAlphaComponent:", isClear ? 0.30 : 0.36),
       showBlur: true,
     };
   }
