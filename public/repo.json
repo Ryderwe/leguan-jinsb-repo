@@ -27,12 +27,12 @@
   {
    "id": "com.leguan.jinsb.islandhub",
    "name": "灵动信息岛 · IslandHub",
-   "version": "1.0.1",
+   "version": "1.1.0",
    "author": "樂樂觀",
-   "description": "v1.0.1 (DEV)：修复注入崩溃嫌疑点（黑底覆盖层移出玻璃视图、延迟构建、岛扫描限频、宠物状态不再轮询 MediaRemote）；点灵动岛展开液态玻璃信息卡——时间日期、电量、正在播放（封面/进度/切歌）、快捷开关、亮度音量、最近 App、存储与开机时长；岛上趴一只小猫宠物，会散步、听歌冒音符、充电冒闪电、深夜睡觉，点它冒爱心。岛有实时活动时不拦截点按，锁屏不展开，纯本地零联网。",
+   "description": "v1.1.0 (DEV)：小猫升级为手绘形象（呼吸/眨眼/摇尾巴/抖耳朵/走路摆腿/听歌点头/睡觉闭眼，点它跳起来挥爪）；新增实时通知聚合——新通知在岛下弹出预览条、小猫探头、岛边挂未读角标，展开卡里集中列最近通知点按直达 App。点灵动岛展开液态玻璃信息卡：时间电量、正在播放、快捷开关、亮度音量、最近 App、存储开机时长。岛有实时活动时不拦截，锁屏不展开，纯本地零联网。",
    "section": "01 状态栏与灵动岛",
-   "file": "packages/com.leguan.jinsb.islandhub-1.0.1.json",
-   "sha256": "9d8b319c9d132317f1c56f51aec55345841dfe252edf4ed5a80f6b30ce1e4fce"
+   "file": "packages/com.leguan.jinsb.islandhub-1.1.0.json",
+   "sha256": "2c9f3d18e98353ccbd8069446e6e042f0b708f99935c065057621507661c5e25"
   },
   {
    "id": "com.leguan.jinsb.notifshield",

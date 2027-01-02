@@ -1,4 +1,4 @@
-// IslandHub v1.0.1 for jinsb (iOS 27)
+// IslandHub v1.1.0 for jinsb (iOS 27)
 // Tap the Dynamic Island (when idle) to expand a liquid-glass info card:
 // status row, now playing, quick toggles, brightness/volume, recent apps,
 // storage & uptime. A little pet lives on the island. Pure local, no network.
@@ -7,7 +7,7 @@
 // activities keep their native tap when the island is compact/expanded.
 
 const TAG = "[IslandHub]";
-const VERSION = "1.0.1";
+const VERSION = "1.1.0";
 const TARGET = "SBFloatingDockController";
 const ACTION = "handlePresentFloatingDockHoverGesture:";
 const PREFIX = "ih.";
@@ -496,6 +496,45 @@ function buildCard() {
     y += rowH + gap;
   }
 
+  if (pref("showNotifs") !== false && notifList.length) {
+    const nHead = makeLabel(
+      L(`实时通知 · ${notifList.length}`, `Live Notifications · ${notifList.length}`),
+      12, 0.6, sub, [pad + 2, y, innerW, 16]);
+    nHead.setTextAlignment_(0);
+    ui.content.addSubview_(nHead);
+    y += 20;
+    for (const n of notifList.slice(0, 4)) {
+      const row = make("UIView").initWithFrame_([pad, y, innerW, 46]);
+      row.setBackgroundColor_(tileBg);
+      row.layer().setCornerRadius_(14);
+      const img = n.bundleId ? appIconFor(n.bundleId) : null;
+      if (img) {
+        const iv = make("UIImageView").initWithImage_(img);
+        iv.setFrame_([8, 8, 30, 30]);
+        iv.setContentMode_(1);
+        iv.setClipsToBounds_(true);
+        iv.layer().setCornerRadius_(8);
+        row.addSubview_(iv);
+      } else {
+        row.addSubview_(makeIcon("bell.fill", 18, sub, [14, 14, 18, 18]));
+      }
+      const head = [n.appName, n.title].filter(Boolean).join(" · ") || L("通知", "Notification");
+      const hLbl = makeLabel(head, 13, 0.6, fg, [46, 5, innerW - 96, 17]);
+      hLbl.setTextAlignment_(0);
+      row.addSubview_(hLbl);
+      const mLbl = makeLabel(n.message || n.subtitle || "", 11.5, 0.2, sub, [46, 23, innerW - 58, 16]);
+      mLbl.setTextAlignment_(0);
+      row.addSubview_(mLbl);
+      const tLbl = makeLabel(timeAgo(n.ts), 10, 0.25, sub, [innerW - 52, 5, 44, 14]);
+      tLbl.setTextAlignment_(2);
+      row.addSubview_(tLbl);
+      if (n.bundleId) addGesture("UITapGestureRecognizer", "notif." + n.bundleId, row);
+      ui.content.addSubview_(row);
+      y += 46 + 6;
+    }
+    y += gap - 6;
+  }
+
   if (pref("showQuick") !== false) {
     const cols = 6, tileH = 58;
     const tw = (innerW - gap * (cols - 1)) / cols;
@@ -635,6 +674,9 @@ function showCard() {
     ui.content.setAlpha_(1);
     ui.shade.setAlpha_(0.18);
   });
+  unreadNotifs = 0;
+  if (ui.badge) ui.badge.setHidden_(true);
+  hidePeek();
   placePet(true);
   const auto = Number(pref("autoCloseSec")) || 0;
   if (auto > 0) after(auto, () => { if (isOpen && gen === openGen) hideCard(); });
@@ -684,9 +726,8 @@ function placePet(animated) {
   ui.bubble.setHidden_(!show || Date.now() > petBubbleUntil);
   if (!show) return;
   const size = petSize();
-  ui.pet.setFont_(cls("UIFont").call("systemFontOfSize:", size));
   if (petX === null || isOpen) petX = petHomeX();
-  const frame = [petX, petY(), size * 1.3, size * 1.3];
+  const frame = [petX, petY(), petBox(), petBox()];
   if (animated) animate(0.38, () => ui.pet.setFrame_(frame));
   else ui.pet.setFrame_(frame);
   ui.bubble.setFrame_([petX + size * 0.75, petY() - size * 0.55, size, size * 0.8]);
@@ -710,6 +751,7 @@ function petStateEmoji() {
 function petTickFn() {
   if (!ui || locked || landscape || pref("petEnable") === false) return;
   petTick++;
+  catAnimate();
   // gentle bob
   if (!petWalking && !isOpen) {
     const dy = (petTick % 2 === 0) ? -1.5 : 0;
@@ -731,7 +773,7 @@ function petTickFn() {
     petDir = target < petX ? -1 : 1;
     petWalking = true;
     ui.pet.setTransform_([petDir < 0 ? -1 : 1, 0, 0, 1, 0, 0]);
-    animate(2.6, () => ui.pet.setFrame_([target, petY(), size * 1.3, size * 1.3]));
+    animate(2.6, () => ui.pet.setFrame_([target, petY(), petBox(), petBox()]));
     after(2.7, () => { petX = target; petWalking = false; placePet(false); });
   }
 }
@@ -751,6 +793,7 @@ function syncVisibility() {
   ui.tapZone.setFrame_(islandRect.slice());
   ui.tapZone.setUserInteractionEnabled_(canTap);
   ui.window.setHidden_(locked || landscape);
+  updateBadge();
   if (!petWalking) placePet(false);
 }
 
@@ -794,10 +837,25 @@ function build() {
   ui.tapZone.setBackgroundColor_(color("clearColor"));
   window.addSubview_(ui.tapZone);
 
-  ui.pet = makeLabel(PETS[String(pref("petKind") || "小猫")] || "🐱", petSize(), 0.25, color("labelColor"),
-    [W / 2 + 40, 0, petSize() * 1.3, petSize() * 1.3]);
+  ui.pet = make("UIView").initWithFrame_([W / 2 + 40, 0, petBox(), petBox()]);
+  ui.pet.setBackgroundColor_(color("clearColor"));
   ui.pet.setUserInteractionEnabled_(true);
   window.addSubview_(ui.pet);
+  rebuildPet();
+
+  ui.badge = makeLabel("", 11, 0.7, color("whiteColor"), [0, 0, 22, 22]);
+  ui.badge.setBackgroundColor_(color("systemRedColor"));
+  ui.badge.setClipsToBounds_(true);
+  ui.badge.layer().setCornerRadius_(11);
+  ui.badge.setHidden_(true);
+  ui.badge.setUserInteractionEnabled_(false);
+  window.addSubview_(ui.badge);
+
+  ui.peek = make("UIVisualEffectView").initWithEffect_(makeGlassEffect());
+  ui.peek.setClipsToBounds_(true);
+  ui.peek.layer().setCornerRadius_(22);
+  ui.peek.setHidden_(true);
+  window.addSubview_(ui.peek);
   ui.bubble = makeLabel("", 15, 0.25, color("labelColor"), [0, 0, 30, 24]);
   ui.bubble.setHidden_(true);
   ui.bubble.setUserInteractionEnabled_(false);
@@ -807,6 +865,7 @@ function build() {
 
   addGesture("UITapGestureRecognizer", "island", ui.tapZone);
   addGesture("UITapGestureRecognizer", "pet", ui.pet);
+  addGesture("UITapGestureRecognizer", "peek", ui.peek);
   addGesture("UITapGestureRecognizer", "shade", ui.shade);
   addGesture("UIPanGestureRecognizer", "shadepan", ui.shade);
   addGesture("UIPanGestureRecognizer", "cardpan", ui.card);
@@ -851,6 +910,7 @@ hook(TARGET, ACTION, (self, orig, g) => {
   }
   if (kind === "pet") {
     tick();
+    catJump();
     petSay("❤️", 2);
     if (!isOpen && islandKind === "idle" && !locked && !landscape) showCard();
     else if (isOpen) hideCard();
@@ -898,6 +958,14 @@ hook(TARGET, ACTION, (self, orig, g) => {
     after(0.6, () => { if (isOpen) { buildCard(); ui.card.setFrame_(cardFinalFrame()); } });
     return;
   }
+  if (kind === "peek") { hidePeek(); if (!isOpen) showCard(); return; }
+  if (kind.startsWith("notif.")) {
+    const bid = kind.slice(6);
+    tick();
+    hideCard();
+    after(0.15, () => send(sb(), "launchApplicationWithIdentifier:suspended:", bid, false));
+    return;
+  }
   if (kind.startsWith("app.")) {
     const bid = kind.slice(4);
     tick();
@@ -906,6 +974,213 @@ hook(TARGET, ACTION, (self, orig, g) => {
     return;
   }
 });
+
+
+// ---------- drawn cat ----------
+let cat = null; // part refs when petKind is 小猫
+function petBox() { return petSize() * 1.55; }
+function shape(parent, frame, bg, radius, rot) {
+  const v = make("UIView").initWithFrame_(frame);
+  v.setBackgroundColor_(bg);
+  v.setUserInteractionEnabled_(false);
+  if (radius) { v.setClipsToBounds_(true); v.layer().setCornerRadius_(radius); }
+  if (rot) v.setTransform_([Math.cos(rot), Math.sin(rot), -Math.sin(rot), Math.cos(rot), 0, 0]);
+  parent.addSubview_(v);
+  return v;
+}
+function rebuildPet() {
+  if (!ui || !ui.pet) return;
+  clearSubviews(ui.pet);
+  cat = null;
+  const kind = String(pref("petKind") || "小猫");
+  const B = petBox(), u = B / 60; // design box 60x60
+  if (kind !== "小猫") {
+    const lbl = makeLabel(PETS[kind] || "🐱", petSize(), 0.25, color("labelColor"), [0, 0, B, B]);
+    lbl.setUserInteractionEnabled_(false);
+    ui.pet.addSubview_(lbl);
+    return;
+  }
+  const orange = cls("UIColor").call("colorWithRed:green:blue:alpha:", 0.96, 0.62, 0.28, 1);
+  const deep = cls("UIColor").call("colorWithRed:green:blue:alpha:", 0.88, 0.47, 0.18, 1);
+  const cream = cls("UIColor").call("colorWithRed:green:blue:alpha:", 1, 0.93, 0.82, 1);
+  const pink = cls("UIColor").call("colorWithRed:green:blue:alpha:", 1, 0.62, 0.68, 1);
+  const dark = cls("UIColor").call("colorWithRed:green:blue:alpha:", 0.16, 0.12, 0.1, 1);
+  const F = (x, y, w, h) => [x * u, y * u, w * u, h * u];
+
+  const tail = shape(ui.pet, F(42, 34, 16, 7), orange, 3.5 * u, -0.7);
+  shape(tail, F(11, 0, 5, 7), deep, 2.5 * u);
+  const body = shape(ui.pet, F(14, 30, 32, 26), orange, 13 * u);
+  shape(body, F(8, 8, 16, 16), cream, 8 * u); // belly
+  const legL = shape(ui.pet, F(17, 52, 9, 7), orange, 3.5 * u);
+  const legR = shape(ui.pet, F(34, 52, 9, 7), orange, 3.5 * u);
+  const head = shape(ui.pet, F(11, 6, 38, 32), orange, 16 * u);
+  const earL = shape(head, F(2, -4, 12, 12), orange, 3 * u, 0.5);
+  shape(earL, F(3.5, 3.5, 5, 5), pink, 2 * u);
+  const earR = shape(head, F(24, -4, 12, 12), orange, 3 * u, -0.5);
+  shape(earR, F(3.5, 3.5, 5, 5), pink, 2 * u);
+  // forehead stripes
+  shape(head, F(15, 2, 2.4, 6), deep, 1.2 * u);
+  shape(head, F(19.5, 1.5, 2.4, 6.5), deep, 1.2 * u);
+  shape(head, F(24, 2, 2.4, 6), deep, 1.2 * u);
+  const eyeL = shape(head, F(9, 14, 4.6, 6), dark, 2.3 * u);
+  shape(eyeL, F(0.8, 0.8, 1.6, 1.6), color("whiteColor"), 0.8 * u);
+  const eyeR = shape(head, F(24.4, 14, 4.6, 6), dark, 2.3 * u);
+  shape(eyeR, F(0.8, 0.8, 1.6, 1.6), color("whiteColor"), 0.8 * u);
+  shape(head, F(17.4, 21, 3.2, 2.4), pink, 1.2 * u); // nose
+  const mouth = makeLabel("ω", 9 * u, 0.5, dark, F(14, 22.5, 10, 8));
+  mouth.setUserInteractionEnabled_(false);
+  head.addSubview_(mouth);
+  const blushL = shape(head, F(3, 20, 7, 4), pink.call("colorWithAlphaComponent:", 0.55), 2 * u);
+  const blushR = shape(head, F(28, 20, 7, 4), pink.call("colorWithAlphaComponent:", 0.55), 2 * u);
+  // whiskers
+  const whisk = cls("UIColor").call("colorWithRed:green:blue:alpha:", 0.45, 0.35, 0.3, 0.7);
+  shape(head, F(-3, 19, 9, 0.9), whisk, 0.45 * u, 0.18);
+  shape(head, F(-3, 22.5, 9, 0.9), whisk, 0.45 * u, -0.12);
+  shape(head, F(32, 19, 9, 0.9), whisk, 0.45 * u, -0.18);
+  shape(head, F(32, 22.5, 9, 0.9), whisk, 0.45 * u, 0.12);
+  const pawL = shape(ui.pet, F(20, 44, 8, 9), cream, 4 * u);
+  const pawR = shape(ui.pet, F(32, 44, 8, 9), cream, 4 * u);
+  cat = { tail, body, head, earL, earR, eyeL, eyeR, legL, legR, pawL, pawR, blushL, blushR, u };
+}
+function catAnimate() {
+  if (!cat || !ui || ui.pet.isHidden()) return;
+  const t = petTick;
+  const sleeping = isDNDOn() || new Date().getHours() >= 23 || new Date().getHours() < 6;
+  const mc = shared("SBMediaController");
+  const playing = !!(mc && send(mc, "isPlaying"));
+  // breathing
+  const br = 1 + (t % 2 === 0 ? 0.025 : 0);
+  cat.body.setTransform_([br, 0, 0, 1 + (br - 1) * 0.6, 0, 0]);
+  // tail wag
+  const wag = Math.sin(t * 1.4) * 0.35 - 0.7;
+  cat.tail.setTransform_([Math.cos(wag), Math.sin(wag), -Math.sin(wag), Math.cos(wag), 0, 0]);
+  // eyes: sleep closed, else blink every ~4s
+  const eyeSY = sleeping ? 0.12 : (t % 4 === 0 ? 0.12 : 1);
+  cat.eyeL.setTransform_([1, 0, 0, eyeSY, 0, 0]);
+  cat.eyeR.setTransform_([1, 0, 0, eyeSY, 0, 0]);
+  // ear twitch occasionally
+  const tw = (t % 11 === 0) ? 0.25 : 0;
+  cat.earL.setTransform_([Math.cos(0.5 + tw), Math.sin(0.5 + tw), -Math.sin(0.5 + tw), Math.cos(0.5 + tw), 0, 0]);
+  // head bob to music / sleepy tilt
+  const tilt = sleeping ? 0.14 : playing ? Math.sin(t * 2.2) * 0.1 : Math.sin(t * 0.7) * 0.03;
+  const bobY = playing && !sleeping ? Math.abs(Math.sin(t * 2.2)) * -2 * cat.u : 0;
+  cat.head.setTransform_([Math.cos(tilt), Math.sin(tilt), -Math.sin(tilt), Math.cos(tilt), 0, bobY]);
+  // walk cycle legs
+  if (petWalking) {
+    const sw = Math.sin(Date.now() / 130) * 0.55;
+    cat.legL.setTransform_([Math.cos(sw), Math.sin(sw), -Math.sin(sw), Math.cos(sw), 0, 0]);
+    cat.legR.setTransform_([Math.cos(-sw), Math.sin(-sw), -Math.sin(-sw), Math.cos(-sw), 0, 0]);
+  } else {
+    cat.legL.setTransform_([1, 0, 0, 1, 0, 0]);
+    cat.legR.setTransform_([1, 0, 0, 1, 0, 0]);
+  }
+}
+function catJump() {
+  if (!cat || !ui) return;
+  const u = cat.u;
+  animate(0.16, () => ui.pet.setTransform_([1.12, 0, 0, 0.86, 0, 2 * u])); // squash
+  after(0.17, () => animate(0.22, () => ui.pet.setTransform_([0.94, 0, 0, 1.08, 0, -13 * u]))); // jump
+  after(0.4, () => animate(0.18, () => ui.pet.setTransform_([1.06, 0, 0, 0.94, 0, 0]))); // land
+  after(0.6, () => animate(0.16, () => ui.pet.setTransform_([1, 0, 0, 1, 0, 0])));
+  // wave right paw
+  const wave = -2.4;
+  animate(0.2, () => cat.pawR.setTransform_([Math.cos(wave), Math.sin(wave), -Math.sin(wave), Math.cos(wave), 4 * u, -8 * u]));
+  after(0.75, () => animate(0.25, () => cat.pawR.setTransform_([1, 0, 0, 1, 0, 0])));
+}
+
+// ---------- live notifications ----------
+let notifList = [];
+let unreadNotifs = 0;
+let peekGen = 0;
+function timeAgo(ts) {
+  const sec = Math.max(0, Math.floor((Date.now() - ts) / 1000));
+  if (sec < 60) return L("刚刚", "now");
+  if (sec < 3600) return Math.floor(sec / 60) + L("分钟前", "m");
+  if (sec < 86400) return Math.floor(sec / 3600) + L("小时前", "h");
+  return Math.floor(sec / 86400) + L("天前", "d");
+}
+function safeStr(v) { try { return v ? String(v) : ""; } catch (e) { return ""; } }
+function captureNotif(req) {
+  try {
+    let bundleId = safeStr(send(req, "sectionIdentifier"));
+    const content = send(req, "content");
+    if (!bundleId) {
+      const bulletin = send(req, "bulletin");
+      if (bulletin) bundleId = safeStr(send(bulletin, "sectionID"));
+    }
+    const n = {
+      bundleId,
+      appName: content ? safeStr(send(content, "header")) : "",
+      title: content ? safeStr(send(content, "title")) : "",
+      subtitle: content ? safeStr(send(content, "subtitle")) : "",
+      message: content ? safeStr(send(content, "message")) : "",
+      ts: Date.now(),
+    };
+    if (!n.title && !n.message && !n.appName) return;
+    notifList = notifList.filter(x => !(x.bundleId === n.bundleId && x.title === n.title && x.message === n.message));
+    notifList.unshift(n);
+    if (notifList.length > 20) notifList.length = 20;
+    if (!isOpen) {
+      unreadNotifs++;
+      updateBadge();
+      if (pref("notifPeek") !== false && !locked && !landscape && islandKind === "idle") showPeek(n);
+    }
+    log(TAG, "通知聚合 +1", n.appName || n.bundleId, n.title);
+  } catch (e) { log(TAG, "通知捕获失败", String(e)); }
+}
+function updateBadge() {
+  if (!ui || !ui.badge) return;
+  if (unreadNotifs <= 0 || locked || landscape || isOpen) { ui.badge.setHidden_(true); return; }
+  const r = islandRect || [W / 2 - 62, 11, 125, 37];
+  ui.badge.setText_(unreadNotifs > 9 ? "9+" : String(unreadNotifs));
+  ui.badge.setFrame_([r[0] - 12, r[1] + r[3] - 14, 22, 22]);
+  ui.badge.setHidden_(false);
+}
+function showPeek(n) {
+  if (!ui || !ui.peek) return;
+  const gen = ++peekGen;
+  clearSubviews(ui.peek.contentView());
+  const fg = color("labelColor"), sub = color("secondaryLabelColor");
+  const pw = Math.min(W * 0.92, 380), ph = 52;
+  const r = islandRect || [W / 2 - 62, 11, 125, 37];
+  const img = n.bundleId ? appIconFor(n.bundleId) : null;
+  if (img) {
+    const iv = make("UIImageView").initWithImage_(img);
+    iv.setFrame_([10, 10, 32, 32]);
+    iv.setContentMode_(1);
+    iv.setClipsToBounds_(true);
+    iv.layer().setCornerRadius_(9);
+    ui.peek.contentView().addSubview_(iv);
+  } else {
+    ui.peek.contentView().addSubview_(makeIcon("bell.fill", 20, sub, [16, 16, 20, 20]));
+  }
+  const head = [n.appName, n.title].filter(Boolean).join(" · ") || L("新通知", "Notification");
+  const hLbl = makeLabel(head, 13, 0.6, fg, [52, 7, pw - 64, 17]);
+  hLbl.setTextAlignment_(0);
+  ui.peek.contentView().addSubview_(hLbl);
+  const mLbl = makeLabel(n.message || n.subtitle || "", 12, 0.2, sub, [52, 26, pw - 64, 16]);
+  mLbl.setTextAlignment_(0);
+  ui.peek.contentView().addSubview_(mLbl);
+  ui.peek.setFrame_([(W - pw) / 2, r[1] + r[3] + 8, pw, ph]);
+  ui.peek.setAlpha_(0);
+  ui.peek.setHidden_(false);
+  animate(0.3, () => ui.peek.setAlpha_(1));
+  petSay("👀", 2);
+  after(3.6, () => { if (gen === peekGen) hidePeek(); });
+}
+function hidePeek() {
+  if (!ui || !ui.peek || ui.peek.isHidden()) return;
+  peekGen++;
+  animate(0.25, () => ui.peek.setAlpha_(0));
+  after(0.27, () => ui.peek.setHidden_(true));
+}
+try {
+  hook("NCNotificationMasterList", "insertNotificationRequest:", (self, orig, req) => {
+    const r = orig();
+    captureNotif(req);
+    return r;
+  });
+} catch (e) { log(TAG, "通知 hook 失败", String(e)); }
 
 // lock/unlock double insurance (same as EdgeQuickPanel)
 try {
@@ -930,7 +1205,7 @@ try {
   });
   onPrefs(() => {
     if (!ui) return;
-    ui.pet.setText_(PETS[String(pref("petKind") || "小猫")] || "🐱");
+    rebuildPet();
     petX = null;
     syncVisibility();
     if (isOpen) { buildCard(); ui.card.setFrame_(cardFinalFrame()); }
