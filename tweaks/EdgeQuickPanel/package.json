@@ -1,11 +1,11 @@
 {
   "id": "com.leguan.jinsb.edgequickpanel",
   "name": "侧边全能效率面板 · EdgeQuickPanel",
-  "version": "1.5.1",
+  "version": "1.6.0",
   "author": "樂樂觀",
   "section": "08 效率与手势",
   "only": "bar",
-  "description": "v1.5.1：修复锁屏后重新亮屏/解锁把手消失的 Bug（实时同步系统 isUILocked 状态 + 补充亮屏/解锁恢复回调）。完整保留 v1.5.0 全部功能与中英双语。",
+  "description": "v1.6.0 (DEV)：新增 iOS 26/27 原生 Liquid Glass 液态玻璃主题（LiquidGlass / ClearGlass）与把手液态玻璃配色，支持高光玻璃边框与旧系统自动降级。完整保留 v1.5.1 全部修复与功能。",
   "prefs": [
     { "kind": "note", "title": "── 语言 / Language ──" },
     { "key": "lang", "title": "界面语言 / Language", "kind": "choice", "options": ["Auto", "中文", "English"], "default": "Auto" },
@@ -34,9 +34,9 @@
 
     { "kind": "note", "title": "── 把手与主题 / Handle & Theme ──" },
     { "key": "side", "title": "把手停靠侧 / Dock Side", "kind": "choice", "options": ["Right", "Left"], "default": "Right" },
-    { "key": "panelTheme", "title": "面板主题 / Panel Theme", "kind": "choice", "options": ["Glass", "Dark", "Light"], "default": "Glass" },
+    { "key": "panelTheme", "title": "面板主题 / Panel Theme", "kind": "choice", "options": ["LiquidGlass", "ClearGlass", "Glass", "Dark", "Light"], "default": "LiquidGlass" },
     { "key": "accentColor", "title": "开启高亮色 / Accent Color", "kind": "choice", "options": ["Blue", "Purple", "Green", "Orange", "Pink", "Teal"], "default": "Blue" },
-    { "key": "handleColor", "title": "把手配色 / Handle Color", "kind": "choice", "options": ["Glass", "Accent", "White", "Gray"], "default": "Glass" },
+    { "key": "handleColor", "title": "把手配色 / Handle Color", "kind": "choice", "options": ["LiquidGlass", "Glass", "Accent", "White", "Gray"], "default": "LiquidGlass" },
     { "key": "handleHeight", "title": "把手高度 / Handle Height", "kind": "slider", "min": 28, "max": 90, "step": 2, "default": 38 },
     { "key": "showHandle", "title": "显示把手（关闭仅保留透明触控区）", "kind": "switch", "default": true },
     { "key": "shrink", "title": "闲置 5 秒自动缩进边缘 / Auto Tuck", "kind": "switch", "default": true },

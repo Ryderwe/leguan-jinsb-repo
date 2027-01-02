@@ -7,7 +7,7 @@
 // Zero ObjC blocks (uses SBFloatingDockController target/action + UIView beginAnimations).
 
 const TAG = "[EdgeQuickPanel]";
-const VERSION = "1.5.1";
+const VERSION = "1.6.0";
 
 const TAB_KEYS = ["all", "toggles", "actions", "apps"];
 const TOGGLE_IDS = new Set(["wifi", "bt", "dark", "lowpower", "flash", "rotate", "dnd", "silent", "airplane", "awake"]);
@@ -53,8 +53,53 @@ function handleHeightVal() {
   return clamp(Number(pref("handleHeight")) || 38, 28, 90);
 }
 
+function makeGlassEffect(clearMode) {
+  try {
+    const ge = cls("UIGlassEffect");
+    if (ge) {
+      let eff = null;
+      if (has(ge, "effectWithStyle:")) {
+        eff = ge.call("effectWithStyle:", clearMode ? 1 : 0);
+      } else if (has(ge, "effect")) {
+        eff = ge.call("effect");
+      }
+      if (eff) {
+        try { if (has(eff, "setInteractive:")) send(eff, "setInteractive:", true); } catch (e) {}
+        try {
+          if (has(eff, "setTintColor:")) {
+            const t = color("whiteColor").call("colorWithAlphaComponent:", clearMode ? 0.04 : 0.08);
+            send(eff, "setTintColor:", t);
+          }
+        } catch (e) {}
+        return eff;
+      }
+    }
+  } catch (e) {}
+  // Fallback for iOS without UIGlassEffect: ultra-thin material blur
+  try {
+    return cls("UIBlurEffect").call("effectWithStyle:", clearMode ? 11 : 8);
+  } catch (e) {
+    return null;
+  }
+}
+
 function themeColors() {
-  const th = String(pref("panelTheme") || "Glass");
+  const th = String(pref("panelTheme") || "LiquidGlass");
+  if (th === "LiquidGlass" || th === "ClearGlass") {
+    const isClear = th === "ClearGlass";
+    return {
+      dark: null,
+      isLiquid: true,
+      isClear,
+      cardBg: color("whiteColor").call("colorWithAlphaComponent:", isClear ? 0.03 : 0.06),
+      tileBg: color("whiteColor").call("colorWithAlphaComponent:", isClear ? 0.14 : 0.18),
+      fg: color("labelColor"),
+      sub: color("secondaryLabelColor"),
+      sep: color("whiteColor").call("colorWithAlphaComponent:", 0.22),
+      track: color("whiteColor").call("colorWithAlphaComponent:", 0.18),
+      showBlur: true,
+    };
+  }
   if (th === "Dark") {
     return {
       dark: true,
@@ -135,7 +180,14 @@ function setVolumeLevel(v) {
 
 function applyHandleTheme() {
   if (!ui) return;
-  const mode = String(pref("handleColor") || "Glass");
+  const mode = String(pref("handleColor") || "LiquidGlass");
+  if (mode === "LiquidGlass") {
+    ui.blur.setHidden_(false);
+    try { ui.blur.setEffect_(makeGlassEffect(false)); } catch (e) {}
+    ui.handle.setBackgroundColor_(color("whiteColor").call("colorWithAlphaComponent:", 0.04));
+    ui.icon.setTintColor_(color("labelColor"));
+    return;
+  }
   if (mode === "Accent") {
     ui.blur.setHidden_(true);
     ui.handle.setBackgroundColor_(accentUIColor().call("colorWithAlphaComponent:", 0.92));
@@ -729,8 +781,22 @@ function buildPanelButtons() {
   const thTheme = themeColors();
   ui.card.setBackgroundColor_(thTheme.cardBg);
   try {
-    ui.card.setEffect_(thTheme.showBlur ? cls("UIBlurEffect").call("effectWithStyle:", 8) : null);
+    if (thTheme.isLiquid) {
+      ui.card.setEffect_(makeGlassEffect(thTheme.isClear));
+    } else {
+      ui.card.setEffect_(thTheme.showBlur ? cls("UIBlurEffect").call("effectWithStyle:", 8) : null);
+    }
   } catch (e) {}
+  // Subtle top specular highlight rim for Liquid Glass (zero CGColor risk)
+  if (thTheme.isLiquid) {
+    try {
+      const sheen = make("UIView").initWithFrame_([22, 1, Math.max(40, panelW - 44), 1]);
+      sheen.setBackgroundColor_(color("whiteColor").call("colorWithAlphaComponent:", thTheme.isClear ? 0.55 : 0.42));
+      sheen.setUserInteractionEnabled_(false);
+      ui.content.addSubview_(sheen);
+      ui.extraViews.push(sheen);
+    } catch (e) {}
+  }
 
   const cols = clamp(Number(pref("columns")) || 4, 3, 5);
   panelW = clamp(Number(pref("panelWidth")) || 290, 220, Math.min(350, W - 28));
