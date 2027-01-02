@@ -16,13 +16,13 @@
   {
    "id": "com.leguan.jinsb.edgequickpanel",
    "name": "侧边全能效率面板 · EdgeQuickPanel",
-   "version": "1.8.0",
+   "version": "1.9.0",
    "author": "樂樂觀",
-   "description": "v1.8.0 (DEV)：重磅新增面板内「✎ 可视化编辑布局」模式！无需手写 ID，直接在列表里一键控制每个开关/动作/App 的显示隐藏（👁）与上下排序（▲/▼），实时本地保存！",
+   "description": "v1.9.0 (DEV)：横屏状态实时同步、电量/最近App打开即刷新、布局编辑保滚动、选App分批加载、面板限高网格可滚、自动隐藏可视化多选（+ 里 ⊘）、收藏App不限量（+ 里 ★，长按收藏磁贴移除）、把手横滑打开/面板外横滑关闭、长按磁贴进设置/手电筒调档/长按q槽换App、新增蜂窝/热点/夜览/录屏/睡眠与日常场景（私有接口待真机验证）、清后台二次确认、开关乐观高亮。完整保留液态玻璃与可视化布局。",
    "section": "08 效率与手势",
    "only": "bar",
-   "file": "packages/com.leguan.jinsb.edgequickpanel-1.8.0.json",
-   "sha256": "93f3f937c85efb0327a79ca6bc649ed9f5c4df7be3b57ee3feddb904b7dbcc65"
+   "file": "packages/com.leguan.jinsb.edgequickpanel-1.9.0.json",
+   "sha256": "32fccce5a8ee891ca5df49be687b2b0d4f578020889c1fb0a9176b538544aeed"
   },
   {
    "id": "com.leguan.jinsb.notifshield",
