@@ -1,10 +1,10 @@
-// CodePop v1.0.0 for jinsb (iOS 27)
+// CodePop v1.1.0 for jinsb (iOS 27)
 // Verification codes from notifications pop as a big liquid-glass pill:
 // tap to copy, auto-hide, last-5 history. Pure local, no network.
 // Clipboard is only written on tap, never read.
 
 const TAG = "[CodePop]";
-const VERSION = "1.0.0";
+const VERSION = "1.1.0";
 const TARGET = "SBFloatingDockController";
 const ACTION = "handlePresentFloatingDockHoverGesture:";
 const PREFIX = "cp.";
@@ -49,7 +49,28 @@ function animate(seconds, change) {
 
 let ui = null, W = 0, H = 0;
 let locked = false, landscape = false;
-let history = []; // {code, app, ts}
+let history = []; // {code, app, bundleId, kind, ts, validMin}
+const defaults = () => cls("NSUserDefaults").standardUserDefaults();
+function saveHistory() {
+  try {
+    const d = defaults();
+    send(d, "setObject:forKey:", JSON.stringify(history.slice(0, 10)), "cp.history");
+    send(d, "synchronize");
+  } catch (e) {}
+}
+function loadHistory() {
+  try {
+    const v = send(defaults(), "objectForKey:", "cp.history");
+    if (v) history = JSON.parse(String(v)).filter(h => h && h.code);
+  } catch (e) { history = []; }
+}
+function timeAgo(ts) {
+  const sec = Math.max(0, Math.floor((Date.now() - ts) / 1000));
+  if (sec < 60) return L("刚刚", "now");
+  if (sec < 3600) return Math.floor(sec / 60) + L("分钟前", "m ago");
+  if (sec < 86400) return Math.floor(sec / 3600) + L("小时前", "h ago");
+  return Math.floor(sec / 86400) + L("天前", "d ago");
+}
 let current = null, pillGen = 0, histOpen = false;
 const iconCache = new Map();
 
@@ -121,11 +142,20 @@ function readRealLocked() {
 }
 
 // ---------- code extraction ----------
+function extractMeta(text) {
+  let kind = L("验证码", "Code");
+  if (/取件码|提货码|快递柜|驿站/.test(text)) kind = L("取件码", "Pickup");
+  else if (/动态码|确认码|安全码/.test(text)) kind = L("安全码", "Security");
+  let validMin = 0;
+  const vm = /(\d{1,3})\s*分钟(?:内)?(?:有效|过期)/.exec(text) || /valid for (\d{1,3})\s*min/i.exec(text);
+  if (vm) validMin = Number(vm[1]) || 0;
+  return { kind, validMin };
+}
 function extractCode(text) {
   if (!text) return null;
   text = text.replace(/(\d)[\s-](?=\d)/g, "$1").replace(/(\d)[\s-](?=\d)/g, "$1");
-  const kw = /(?:验证码|校验码|动态码|确认码|安全码|verification code|code|otp|pin)[^\d]{0,16}?(\d{4,8})/i.exec(text);
-  if (kw) return kw[1];
+  const kw = /(?:验证码|校验码|动态码|确认码|安全码|取件码|提货码|verification code|code|otp|pin)[^0-9A-Za-z]{0,16}?([0-9]{4,8}|[A-Za-z0-9]{5,8})/i.exec(text);
+  if (kw && /\d/.test(kw[1])) return kw[1].toUpperCase();
   if (pref("keywordOnly")) return null;
   // standalone 6-digit first (most common), then 4/5/7/8; skip years & phone-ish runs
   const runs = text.match(/(?<!\d)\d{4,8}(?!\d)/g) || [];
@@ -147,10 +177,13 @@ function capture(req) {
       : "";
     const code = extractCode(text);
     if (!code) return;
-    const entry = { code, app: app || bundleId, bundleId, ts: Date.now() };
+    const meta = extractMeta(text);
+    const entry = { code, app: app || bundleId, bundleId, kind: meta.kind, validMin: meta.validMin, ts: Date.now() };
     history = history.filter(h => h.code !== code);
     history.unshift(entry);
-    if (history.length > 5) history.length = 5;
+    if (history.length > 10) history.length = 10;
+    saveHistory();
+    if (pref("autoCopy")) copyCode(code);
     log(TAG, "捕获验证码", app || bundleId, code.length + "位");
     if (locked && !pref("showOnLock")) return;
     if (landscape) return;
@@ -188,12 +221,23 @@ function showPill(entry) {
   codeLbl.setTextAlignment_(0);
   ui.pill.contentView().addSubview_(codeLbl);
   ui.codeLbl = codeLbl;
-  const subLbl = makeLabel(
-    (entry.app ? entry.app + " · " : "") + L("点按复制", "Tap to copy"),
-    11.5, 0.25, sub, [54, 42, pw - 112, 16]);
+  const subLbl = makeLabel("", 11.5, 0.25, sub, [54, 42, pw - 112, 16]);
   subLbl.setTextAlignment_(0);
   ui.pill.contentView().addSubview_(subLbl);
   ui.subLbl = subLbl;
+  refreshPillSub();
+  const barBg = make("UIView").initWithFrame_([14, ph - 5, pw - 28, 3]);
+  barBg.setBackgroundColor_(color("systemBackgroundColor").call("colorWithAlphaComponent:", 0.35));
+  barBg.layer().setCornerRadius_(1.5);
+  const barFill = make("UIView").initWithFrame_([0, 0, pw - 28, 3]);
+  barFill.setBackgroundColor_(color("systemOrangeColor"));
+  barFill.layer().setCornerRadius_(1.5);
+  barBg.addSubview_(barFill);
+  ui.pill.contentView().addSubview_(barBg);
+  ui.barFill = barFill; ui.barW = pw - 28; ui.pillShownAt = Date.now();
+  const iconHit = make("UIView").initWithFrame_([0, 0, 50, ph]);
+  addGesture("UITapGestureRecognizer", "openapp", iconHit);
+  ui.pill.contentView().addSubview_(iconHit);
   const histBtn = make("UIView").initWithFrame_([pw - 52, 10, 44, 44]);
   histBtn.addSubview_(makeIcon("clock.arrow.circlepath", 20, sub, [12, 12, 20, 20]));
   addGesture("UITapGestureRecognizer", "history", histBtn);
@@ -209,6 +253,24 @@ function showPill(entry) {
   tick();
   const sec = clamp(Number(pref("autoHideSec")) || 12, 5, 30);
   after(sec, () => { if (gen === pillGen && !histOpen) hidePill(); });
+}
+function refreshPillSub() {
+  if (!ui || !ui.subLbl || !current) return;
+  let txt = (current.kind || L("验证码", "Code")) + (current.app ? " · " + current.app : "");
+  if (current.validMin > 0) {
+    const left = current.validMin * 60 - Math.floor((Date.now() - current.ts) / 1000);
+    txt += left > 0
+      ? " · " + L(`有效期剩 ${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}`, `expires ${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}`)
+      : " · " + L("可能已过期", "may be expired");
+  } else {
+    txt += " · " + L("点按复制", "Tap to copy");
+  }
+  if (pref("autoCopy")) txt += " · " + L("已自动复制", "auto-copied");
+  ui.subLbl.setText_(txt);
+}
+function demoEntry() {
+  const code = String(Math.floor(100000 + Math.random() * 900000));
+  return { code, app: L("演示", "Demo"), bundleId: "", kind: L("验证码", "Code"), validMin: 5, ts: Date.now() };
 }
 function hidePill() {
   if (!ui || ui.pill.isHidden()) return;
@@ -227,19 +289,25 @@ function showHistory() {
   const gen = ++pillGen;
   const fg = color("labelColor"), sub = color("secondaryLabelColor");
   const pw = Math.min(W * 0.86, 340);
-  const rowH = 44, ph = 34 + history.length * rowH + 8;
+  const rowH = 44, ph = 34 + Math.min(history.length, 6) * rowH + 8;
   clearSubviews(ui.pill.contentView());
-  const head = makeLabel(L("最近验证码", "Recent Codes"), 13, 0.6, sub, [16, 8, pw - 32, 18]);
+  const head = makeLabel(L("最近验证码", "Recent Codes"), 13, 0.6, sub, [16, 8, pw - 90, 18]);
   head.setTextAlignment_(0);
   ui.pill.contentView().addSubview_(head);
-  history.forEach((h, i) => {
+  const clearBtn = make("UIView").initWithFrame_([pw - 76, 4, 62, 26]);
+  clearBtn.setBackgroundColor_(color("systemBackgroundColor").call("colorWithAlphaComponent:", 0.44));
+  clearBtn.layer().setCornerRadius_(13);
+  clearBtn.addSubview_(makeLabel(L("清空", "Clear"), 12, 0.5, color("systemRedColor"), [0, 0, 62, 26]));
+  addGesture("UITapGestureRecognizer", "clearhist", clearBtn);
+  ui.pill.contentView().addSubview_(clearBtn);
+  history.slice(0, 6).forEach((h, i) => {
     const row = make("UIView").initWithFrame_([8, 34 + i * rowH, pw - 16, rowH - 4]);
     row.setBackgroundColor_(color("systemBackgroundColor").call("colorWithAlphaComponent:", 0.4));
     row.layer().setCornerRadius_(12);
     const c = makeLabel(h.code.split("").join(" "), 19, 0.65, fg, [14, 0, 150, rowH - 4]);
     c.setTextAlignment_(0);
     row.addSubview_(c);
-    const a = makeLabel(h.app || "", 11.5, 0.25, sub, [pw - 140, 0, 112, rowH - 4]);
+    const a = makeLabel((h.app || "") + " " + timeAgo(h.ts), 11.5, 0.25, sub, [pw - 168, 0, 140, rowH - 4]);
     a.setTextAlignment_(2);
     row.addSubview_(a);
     addGesture("UITapGestureRecognizer", "copy." + h.code, row);
@@ -287,7 +355,17 @@ function build() {
 
   landscape = Number(send(sb(), "activeInterfaceOrientation")) >= 3;
   locked = readRealLocked();
+  loadHistory();
+  if (pref("demoMode")) after(0.6, () => showPill(demoEntry()));
   every(1.0, () => {
+    if (ui && !ui.pill.isHidden() && !histOpen) {
+      refreshPillSub();
+      if (ui.barFill) {
+        const sec = clamp(Number(pref("autoHideSec")) || 12, 5, 30);
+        const ratio = clamp(1 - (Date.now() - (ui.pillShownAt || Date.now())) / (sec * 1000), 0, 1);
+        ui.barFill.setFrame_([0, 0, ui.barW * ratio, 3]);
+      }
+    }
     const rl = readRealLocked();
     if (rl !== locked) {
       locked = rl;
@@ -312,6 +390,15 @@ hook(TARGET, ACTION, (self, orig, g) => {
     return;
   }
   if (kind === "history") { showHistory(); return; }
+  if (kind === "openapp") {
+    if (current && current.bundleId) {
+      tick(); hidePill();
+      const bid = current.bundleId;
+      after(0.15, () => send(sb(), "launchApplicationWithIdentifier:suspended:", bid, false));
+    }
+    return;
+  }
+  if (kind === "clearhist") { history = []; saveHistory(); tick(); hidePill(); return; }
   if (kind.startsWith("copy.")) {
     if (copyCode(kind.slice(5))) after(0.5, hidePill);
     return;
@@ -331,6 +418,7 @@ try {
 } catch (e) { log(TAG, "通知 hook 失败", String(e)); }
 
 try {
+  onPrefs(() => { if (ui && pref("demoMode")) showPill(demoEntry()); });
   onSwitch(enabled => {
     if (!ui) return;
     if (!enabled) hidePill();
